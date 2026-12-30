@@ -262,7 +262,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
   });
   ledger.customer(app);
   billingRoutes(app,{store,demo,billing,getBilling:req=>effectivePayment(control,billing,demo,req),stripeFetch});
-  financeRoutes(app,{store,demo,accountKey,control,secure,getBilling:req=>effectivePayment(control,billing,demo,req),stripeFetch});
+  financeRoutes(app,{store,demo,accountKey,control,secure,emailPlatform,getBilling:req=>effectivePayment(control,billing,demo,req),stripeFetch});
   function yearValue(value) {
     const year = Number(value ?? 2026);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error('INVALID_YEAR');

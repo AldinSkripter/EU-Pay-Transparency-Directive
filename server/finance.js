@@ -1,3 +1,4 @@
+import {accountingRoutes} from './accounting.js';
 import {manualTerm} from '../shared/invoice-access.js';
 import {invoiceAccess} from '../shared/invoice-access.js';
 import {watermark,FINANCE_MARK} from './demo-guard.js';
@@ -135,7 +136,7 @@ function expenseFields(body,state,id){
   if(state.expenses.some(e=>e.id!==id&&e.supplier.toLowerCase()===supplier.toLowerCase()&&e.reference===reference))fail('FINANCE_DUPLICATE_EXPENSE',409);
   return {supplier,reference,incurredOn,amountCents,category,currency:'EUR',status:'recorded',note:text(body.note||'',1000)};
 }
-export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilling,stripeFetch}){
+export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilling,stripeFetch,emailPlatform}){
   const vault=new FinanceFileVault({key:accountKey,demo});
   const released=!demo&&secure&&store.pool&&process.env.FINANCE_RELEASE==='enabled';
   app.use('/api/finance',async(req,res,next)=>{
@@ -165,6 +166,7 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
     if(!Number.isSafeInteger(req.body.revision)||req.body.revision!==s.revision)fail('FINANCE_VERSION_CONFLICT',409);
     const result=fn(s);log(s,req.session.user.id,req.path,result?.id||null);return {state:s,result};
   });
+  accountingRoutes(app,{demo,store,accountKey,vault,emailPlatform,load,mutate,contactFields});
   app.get('/api/finance',wrap(async(req,res)=>{const state=await load(req);res.json({state,country:financeCountries[state.country],plans:financePlans,demo,stage:demo?'development':'production',capabilities:{recurringDrafts:true,bankCsv:true,reminderDrafts:true,structuredEInvoice:!demo&&validatorAvailable(),bankFeed:false,ocr:true,photoOcr:true,pdfOcr:true,structuredInvoiceDrafts:!demo,liveCheckout:!demo,teamInvitations:false}});}));
   app.post('/api/finance/settings',wrap(async(req,res)=>res.json(await mutate(req,s=>{s.profile=validateFinanceProfile(req.body,s.country);s.countryConfirmed=true;}))));
   app.post('/api/finance/designs',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>{

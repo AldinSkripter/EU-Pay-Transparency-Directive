@@ -11,10 +11,10 @@ export const financePlans = Object.freeze([
 
 // An unselected demo can explore everything. A selected package is enforced.
 export function financeHasFeature(planId, feature) {
-  if (!planId) return true;
+  if (!planId) return feature!=='accounting';
   const level = financePlans.findIndex(p => p.id === planId);
   if (level < 0) return false;
-  return level >= ({bank:1, expenses:1, recurring:2}[feature] ?? 0);
+  return level >= ({bank:1, accounting:1, expenses:1, recurring:2}[feature] ?? 0);
 }
 export function financeRouteFeature(path, method) {
   path=path.toLowerCase();
