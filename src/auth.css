@@ -233,7 +233,7 @@
   .auth-stage .auth-top .locale-control{padding:0}
 }
 
-.plan-select{display:none}
+.mobile-package,.package-sheet:not([open]){display:none}
 .auth-shell .join-contract>section{grid-template-columns:repeat(6,minmax(0,1fr))}
 .auth-shell .join-contract .field:nth-child(3){grid-column:span 2}
 .auth-shell .join-contract .field:nth-child(4){grid-column:span 4}
@@ -273,7 +273,6 @@
   .auth-stage:has(.plan-picker) .auth-top .logo{font-size:19px}
   .auth-stage:has(.plan-picker) .locale-control{padding:0 3px}
   .plan-options{display:none}
-  .plan-select{display:block;color:#35245c;background:white;width:100%;min-width:0;border:none;border-radius:10px;padding:8px;font-size:16px;font-weight:600}
   .plan-picker{gap:6px}
   .plan-picker>small{font-size:11px}
   .auth-shell .auth-card-head h2{font-size:22px}
@@ -300,4 +299,52 @@
 }
 @media(min-width:961px) and (max-height:700px){
   .auth-shell .auth-pitch:has(.plan-picker) h1{display:none}
+}
+
+/* Narrow registration layout. The desktop radio group stays in place. */
+@media(max-width:960px){
+  .plan-picker>.plan-picker-head,.plan-picker>.plan-options,.plan-picker>small{display:none}
+  .auth-shell .auth-aside:has(.plan-picker) .auth-signal{display:none}
+  .auth-shell .auth-aside:has(.plan-picker) .auth-aside-inner{padding:0}
+  .auth-shell .plan-picker{margin:0;gap:0;min-width:0}
+  .mobile-package{display:grid;grid-template-columns:1fr auto;text-align:left;align-items:center;gap:4px 8px;padding:14px 16px;color:white;width:100%;font-size:15px;line-height:1.35;background:linear-gradient(112deg,#271b58,#6240d8);border-radius:16px}
+  .mobile-package b{font-size:19px;margin-right:6px}
+  .mobile-package span:nth-child(3){font-size:14px}
+  .mobile-package span:last-child{grid-column:1/-1;color:#eeeaff;font-size:13px;margin-top:3px}
+  .mobile-package .package-change{grid-area:1/2/3/3;display:flex;align-items:center;gap:4px;font-size:14px;font-weight:600;background:#ffffff20;border:1px solid #ffffff45;padding:9px 10px;border-radius:12px}
+  .auth-shell:has(.plan-picker) .country-picker>div{grid-template-columns:1fr}
+  .auth-shell:has(.plan-picker) .country-picker label span{flex-direction:row;align-items:center;gap:10px;padding:9px 12px;font-size:14px}
+  .auth-shell:has(.plan-picker) .country-picker label span svg{top:50%;right:12px;transform:translateY(-50%)}
+  .auth-shell:has(.plan-picker) .auth-form input:not([type=checkbox]):not([type=radio]){font-size:16px}
+  .auth-shell:has(.plan-picker) .auth-links button{min-height:40px}
+  .auth-shell:has(.plan-picker) .auth-form>.btn{min-height:46px}
+  .auth-stage:has(.plan-picker) .auth-shell{scroll-padding-bottom:16px}
+  .package-sheet[open]{display:block;position:fixed;inset:auto 0 0;margin:0 auto;width:min(100%,540px);max-width:100%;max-height:92dvh;border:0;border-radius:24px 24px 0 0;color:#231937;background:#fff;padding:0;overscroll-behavior:contain;overflow:auto;box-shadow:0 -12px 50px #10073728}
+  .package-sheet::backdrop{background:#180e39a8;backdrop-filter:blur(4px)}
+  .package-sheet>div{padding:16px 18px calc(22px + env(safe-area-inset-bottom))}
+  .package-sheet header{display:flex;align-items:center;justify-content:space-between}
+  .package-sheet header button{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#f4f2fb}
+  .package-sheet h2{margin:0;font-size:23px;letter-spacing:-.04em}
+  .package-sheet p{font-size:14px;line-height:1.5;margin:4px 0 16px;color:#625775}
+  .package-list{display:grid;gap:9px}
+  .package-list button{display:grid;align-items:center;text-align:left;grid-template-columns:22px 1fr auto;gap:5px 10px;border:1px solid #ded9eb;border-radius:15px;padding:14px 12px;color:#271c40;background:white}
+  .package-list b{font-size:16px}
+  .package-list strong{font-size:14px;font-variant-numeric:tabular-nums}
+  .package-list span:last-child{font-size:14px;grid-column:2/-1;color:#554b69}
+  .package-check{display:grid;place-items:center;width:21px;height:21px;grid-row:1/3;border-radius:50%;border:1px solid #c9c1da}
+  .package-list button[aria-pressed=true]{background:#f3efff;border-color:#7852ef;box-shadow:inset 0 0 0 1px #7852ef;color:#5130bc}
+  .package-list button[aria-pressed=true] .package-check{background:#6845df;color:white;border:0}
+  .package-sheet button:focus-visible{outline:2px solid #5b38cf;outline-offset:2px}
+}
+@media(max-width:380px){
+  .mobile-package{padding:12px;font-size:14px}
+  .mobile-package b{font-size:17px}
+  .mobile-package .package-change{padding:8px 6px;font-size:13px}
+  .mobile-package span:last-child{font-size:12px}
+  .package-sheet>div{padding-inline:12px}
+  .package-list button{padding:12px 9px;column-gap:7px}
+}
+@media(max-width:960px) and (prefers-reduced-motion:no-preference){
+ .package-sheet[open]{animation:package-rise .2s ease-out}
+ @keyframes package-rise{from{transform:translateY(22px);opacity:.5}}
 }

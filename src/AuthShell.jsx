@@ -1,3 +1,5 @@
+import {createPortal} from 'react-dom';
+import {ChevronDown,X} from 'lucide-react';
 import {payRange} from './payPlans';
 import {Language} from './Language';
 import {Contracts} from './Contracts';
@@ -28,6 +30,48 @@ function SignalArt(){
   </svg>;
 }
 
+function MobilePlanPicker({L,plan,onChange,busy}) {
+  const dialog=React.useRef(null);
+  const t=(de,en)=>L(de,'',en);
+  const price=new Intl.NumberFormat(t('de-DE','en-GB'),{style:'currency',currency:'EUR',maximumFractionDigits:0});
+  React.useEffect(()=>{
+    const desktop=window.matchMedia('(min-width:961px)');
+    const close=()=>{if(desktop.matches)dialog.current?.close()};
+    desktop.addEventListener('change',close);
+    return ()=>desktop.removeEventListener('change',close);
+  },[]);
+  const open=()=>{
+    const sheet=dialog.current;
+    sheet.showModal();
+    sheet.querySelector('[aria-pressed=true]')?.focus();
+  };
+  return <>
+    <button className="mobile-package" type="button" aria-haspopup="dialog" disabled={busy} onClick={open}>
+      <span><b>{plan.name}</b> {price.format(plan.annual)} {t('/ Jahr','/ year')}</span>
+      <span className="package-change">{t('Ändern','Change')}<ChevronDown size={16}/></span>
+      <span>{payRange(plan,L)}</span>
+      <span>{t('Jährliche Vorauszahlung','Annual prepayment')} · ≈ {price.format(plan.monthly)} {t('/ Monat','/ month')}</span>
+    </button>
+    {createPortal(<dialog className="package-sheet" ref={dialog} aria-labelledby="package-title"
+      onClick={event=>{if(event.target===event.currentTarget)dialog.current.close()}}>
+      <div>
+        <header><h2 id="package-title">{t('Paket wählen','Choose a plan')}</h2>
+          <button type="button" aria-label={t('Schließen','Close')} onClick={()=>dialog.current.close()}><X size={20}/></button>
+        </header>
+        <p>{t('Jährliche Vorauszahlung · 12 Monate Laufzeit','Annual prepayment · 12-month term')}</p>
+        <div className="package-list">
+          {plans.map(p=><button type="button" key={p.id} aria-pressed={p.id===plan.id} disabled={busy}
+            onClick={()=>{onChange(p.id);dialog.current.close()}}>
+            <span className="package-check">{p.id===plan.id&&<Check size={15}/>}</span>
+            <b>{p.name}</b><strong>{price.format(p.annual)} {t('/ Jahr','/ year')}</strong>
+            <span>{payRange(p,L)}</span>
+          </button>)}
+        </div>
+      </div>
+    </dialog>,document.body)}
+  </>;
+}
+
 export function PlanSummary({L,plan,onChange,busy}) {
   const price=new Intl.NumberFormat(L('de-DE','sl-SI'),{style:'currency',currency:'EUR',maximumFractionDigits:0});
   return <section className="plan-picker" aria-label={L('Paket wählen','Izberite paket')}>
@@ -35,9 +79,7 @@ export function PlanSummary({L,plan,onChange,busy}) {
       <strong>{L('Ihr Paket','Vaš paket')}</strong>
       <small>{L('Jährliche Vorauszahlung','Letno plačilo vnaprej')}</small>
     </div>
-    <select className="plan-select" aria-label={L('Paket wählen','Izberite paket')} value={plan.id} disabled={busy} onChange={event=>onChange(event.target.value)}>
-      {plans.map(p=><option key={p.id} value={p.id}>{p.name} · {price.format(p.annual)} · {payRange(p,L)}</option>)}
-    </select>
+    <MobilePlanPicker L={L} plan={plan} busy={busy} onChange={onChange}/>
     <div className="plan-options">
       {plans.map(p=><label key={p.id}>
         <input type="radio" name="payPlan" value={p.id} checked={p.id===plan.id} disabled={busy} onChange={()=>onChange(p.id)}/>
