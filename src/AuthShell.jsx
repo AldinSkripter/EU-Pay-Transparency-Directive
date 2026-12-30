@@ -1,3 +1,4 @@
+import {financePlans,financeQuote} from '../shared/finance-plans';
 import {createPortal} from 'react-dom';
 import {ChevronDown,X} from 'lucide-react';
 import {payRange} from './payPlans';
@@ -30,10 +31,9 @@ function SignalArt(){
   </svg>;
 }
 
-function MobilePlanPicker({L,plan,onChange,busy}) {
+function MobilePlanPicker({L,plan,onChange,busy,options,summary,terms,toggle}) {
   const dialog=React.useRef(null);
   const t=(de,en)=>L(de,'',en);
-  const price=new Intl.NumberFormat(t('de-DE','en-GB'),{style:'currency',currency:'EUR',maximumFractionDigits:0});
   React.useEffect(()=>{
     const desktop=window.matchMedia('(min-width:961px)');
     const close=()=>{if(desktop.matches)dialog.current?.close()};
@@ -43,14 +43,14 @@ function MobilePlanPicker({L,plan,onChange,busy}) {
   const open=()=>{
     const sheet=dialog.current;
     sheet.showModal();
-    sheet.querySelector('[aria-pressed=true]')?.focus();
+    sheet.querySelector('.package-list [aria-pressed=true]')?.focus();
   };
   return <>
     <button className="mobile-package" type="button" aria-haspopup="dialog" disabled={busy} onClick={open}>
-      <span><b>{plan.name}</b> {price.format(plan.annual)} {t('/ Jahr','/ year')}</span>
+      <span><b>{plan.name}</b> {plan.amount}</span>
       <span className="package-change">{t('Ändern','Change')}<ChevronDown size={16}/></span>
-      <span>{payRange(plan,L)}</span>
-      <span>{t('Jährliche Vorauszahlung','Annual prepayment')} · ≈ {price.format(plan.monthly)} {t('/ Monat','/ month')}</span>
+      <span>{plan.detail}</span>
+      <span>{summary}</span>
     </button>
     {createPortal(<dialog className="package-sheet" ref={dialog} aria-labelledby="package-title"
       onClick={event=>{if(event.target===event.currentTarget)dialog.current.close()}}>
@@ -58,13 +58,13 @@ function MobilePlanPicker({L,plan,onChange,busy}) {
         <header><h2 id="package-title">{t('Paket wählen','Choose a plan')}</h2>
           <button type="button" aria-label={t('Schließen','Close')} onClick={()=>dialog.current.close()}><X size={20}/></button>
         </header>
-        <p>{t('Jährliche Vorauszahlung · 12 Monate Laufzeit','Annual prepayment · 12-month term')}</p>
+        <p>{terms}</p>{toggle}
         <div className="package-list">
-          {plans.map(p=><button type="button" key={p.id} aria-pressed={p.id===plan.id} disabled={busy}
+          {options.map(p=><button type="button" key={p.id} aria-pressed={p.id===plan.id} disabled={busy}
             onClick={()=>{onChange(p.id);dialog.current.close()}}>
             <span className="package-check">{p.id===plan.id&&<Check size={15}/>}</span>
-            <b>{p.name}</b><strong>{price.format(p.annual)} {t('/ Jahr','/ year')}</strong>
-            <span>{payRange(p,L)}</span>
+            <b>{p.name}</b><strong>{p.amount}</strong>
+            <span>{p.detail}</span>
           </button>)}
         </div>
       </div>
@@ -72,22 +72,41 @@ function MobilePlanPicker({L,plan,onChange,busy}) {
   </>;
 }
 
-export function PlanSummary({L,plan,onChange,busy}) {
-  const price=new Intl.NumberFormat(L('de-DE','sl-SI'),{style:'currency',currency:'EUR',maximumFractionDigits:0});
-  return <section className="plan-picker" aria-label={L('Paket wählen','Izberite paket')}>
+export function PlanSummary({L,plan,onChange,busy,cycle,onCycle}) {
+  const t=(de,en)=>L(de,'',en);
+  const finance=!!onCycle,annual=!finance||cycle==='annual';
+  const unit=annual?t('/ Jahr','/ year'):t('/ Monat','/ month');
+  const price=new Intl.NumberFormat(t('de-DE','en-IE'),{style:'currency',currency:'EUR',maximumFractionDigits:finance?2:0});
+  const options=(finance?financePlans:plans).map(p=>{
+    const q=finance?financeQuote(p.id,p.includedSeats,cycle):null;
+    const cost=price.format(q?q.chargeCents/100:p.annual);
+    const detail=q?p.includedSeats+' '+(p.includedSeats===1?t('Platz','seat'):t('Plätze','seats'))+' · '+
+      ({finance_start:t('Rechnungen & Angebote','Invoices & quotes'),finance_business:t('Ausgaben & Bank','Expenses & bank'),finance_pro:t('Automatisierung','Automation')})[p.id]:payRange(p,L);
+    return {...p,cost,detail,amount:cost+' '+unit};
+  });
+  const selected=options.find(p=>p.id===plan.id);
+  const terms=finance?t('12 Monate Mindestlaufzeit','12-month minimum'):t('Jährliche Vorauszahlung · 12 Monate Laufzeit','Annual prepayment · 12-month term');
+  const summary=finance?terms+' · '+price.format(plan.monthlyCents*(annual?1:12)/100)+' '+(annual?t('/ Monat','/ month'):t('/ Jahr','/ year')):
+    t('Jährliche Vorauszahlung','Annual prepayment')+' · ≈ '+price.format(plan.monthly)+' '+t('/ Monat','/ month');
+  const toggle=finance&&<div className="signup-cycle" role="group" aria-label={t('Zahlungsweise','Billing cycle')}>
+    {['monthly','annual'].map(id=><button type="button" key={id} disabled={busy} aria-pressed={cycle===id} onClick={()=>onCycle(id)}>
+      {id==='annual'?t('Jährlich','Annual'):t('Monatlich','Monthly')}
+    </button>)}
+  </div>;
+  return <section className="plan-picker" aria-label={t('Paket wählen','Choose a plan')}>
     <div className="plan-picker-head">
-      <strong>{L('Ihr Paket','Vaš paket')}</strong>
-      <small>{L('Jährliche Vorauszahlung','Letno plačilo vnaprej')}</small>
+      <strong>{t('Ihr Paket','Your plan')}</strong>
+      {toggle||<small>{t('Jährliche Vorauszahlung','Annual prepayment')}</small>}
     </div>
-    <MobilePlanPicker L={L} plan={plan} busy={busy} onChange={onChange}/>
+    <MobilePlanPicker L={L} plan={selected} busy={busy} onChange={onChange} {...{options,summary,terms,toggle}}/>
     <div className="plan-options">
-      {plans.map(p=><label key={p.id}>
-        <input type="radio" name="payPlan" value={p.id} checked={p.id===plan.id} disabled={busy} onChange={()=>onChange(p.id)}/>
-        <span><b>{p.name}</b><small>{payRange(p,L)}</small></span>
-        <strong>{price.format(p.annual)}<small> / {L('Jahr','leto')}</small></strong>
+      {options.map(p=><label key={p.id}>
+        <input type="radio" name={finance?'financePlan':'payPlan'} value={p.id} checked={p.id===plan.id} disabled={busy} onChange={()=>onChange(p.id)}/>
+        <span><b>{p.name}</b><small>{p.detail}</small></span>
+        <strong>{p.cost}<small> {unit}</small></strong>
       </label>)}
     </div>
-    <small aria-live="polite">{plan.name} · ≈ {price.format(plan.monthly)} / {L('Monat · jährlich abgerechnet','mesec · letni obračun')}</small>
+    <small aria-live="polite">{plan.name} · {summary}</small>
   </section>;
 }
 
