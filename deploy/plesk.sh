@@ -7,7 +7,7 @@ unset NODE_OPTIONS NODE_PATH PGHOST PGPORT PGUSER PGDATABASE PGSERVICE
 fail() { echo "Equitensa: $*" >&2; exit 1; }
 case "$*" in
   ""|--enable-mobile|--disable-mobile) ;;
-  *) fail "Use --enable-mobile or --disable-mobile, or omit to preserve mobile settings." ;;
+  *) fail "Use --enable-mobile or --disable-mobile. Default: enable mobile on first setup, preserve explicit settings." ;;
 esac
 mobile_action=${1:-}
 [[ $EUID == 0 ]] || fail "Run from a root SSH session."
@@ -170,6 +170,10 @@ rollback() {
   exit 1
 }
 trap rollback ERR
+# Upgrade pre-mobile installations once. Keep an operator's explicit opt-out.
+if [[ -z $mobile_action ]] && ! grep -Eq '^[[:space:]]*EQUITENSA_MOBILE[[:space:]]*=' "$config"; then
+  mobile_action=--enable-mobile
+fi
 if [[ -n $mobile_action ]]; then
   cp -p "$config" "$work/saved.env"
   mv "$work/saved.env" "$work/previous.env"
@@ -213,9 +217,11 @@ if grep -qx 'EQUITENSA_MOBILE=1' "$config"; then
   [[ $status == 401 ]]
   grep -q '"AUTH_REQUIRED"' "$work/auth-check"
   echo "Mobile API enabled. HTTPS consent and unauthenticated access checks passed."
-elif [[ $mobile_action == --disable-mobile ]]; then
-  status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://equitensa.de/api/v1/me?v=$stamp")
+else
+  status=$(curl -sS --max-time 15 -o "$work/auth-check" -w '%{http_code}' "https://equitensa.de/api/v1/me?v=$stamp")
   [[ $status == 404 ]]
+  grep -q '"MOBILE_DISABLED"' "$work/auth-check"
+  echo "Mobile API explicitly disabled. Use --enable-mobile to activate it."
 fi
 curl -fsS --max-time 20 "https://equitensa.de/?v=$stamp" -o "$work/site"
 cmp -s "$work/site" dist/index.html

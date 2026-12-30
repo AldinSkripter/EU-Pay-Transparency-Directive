@@ -25,6 +25,6 @@ Za mobilni klijent zamijenite equitensa_dev_session, _storeCookie i slanje Origi
 
 U web repozitoriju nakon npm ci pokrenite node scripts/mobile-lab.mjs. Lokalni API na http://127.0.0.1:3107 ispisuje privremeni testni nalog. Android preko USB-a može koristiti adb reverse tcp:3107 tcp:3107. HTTP dozvolite samo u lokalnoj debug verziji. Ovo je izolovani demo bez pravih uplata, za provjeru prijave i osnovnih ekrana. Ctrl+C za gašenje.
 
-Za zajednički staging koristite zasebnu HTTPS instancu, zaseban PostgreSQL s migracijom 017, APP_ORIGINS za taj host, EQUITENSA_MOBILE=1 i restart. Za plaćene Finance testove potrebni su i FINANCE_RELEASE=enabled i odgovarajuća testna pretplata. Koristite samo izmišljene podatke i testne servise. Produkcija ostaje isključena dok se ne potvrde oba uređaja.
+Za zajednički staging koristite zasebnu HTTPS instancu, zaseban PostgreSQL s migracijom 017, APP_ORIGINS za taj host, EQUITENSA_MOBILE=1 i restart. Za plaćene Finance testove potrebni su i FINANCE_RELEASE=enabled i odgovarajuća testna pretplata. Koristite samo izmišljene podatke i testne servise. Plesk pri prvoj instalaciji ili nadogradnji uključuje mobilni pristup ako postavka nedostaje. Nakon objave provjerite prijavu na oba uređaja.
 
 Na oba uređaja demonstrirajte prijavu s 2FA, odbijanje pristupa, obnovu, odjavu, kontakt iz aplikacije vidljiv na webu, izmjenu s weba vidljivu u aplikaciji, konflikt revision, zabranu tuđe firme, Pay uvoz i preuzimanje izvještaja prema paketu. U zapisnik unesite verziju aplikacije, platformu i rezultat bez ličnih podataka i tokena.

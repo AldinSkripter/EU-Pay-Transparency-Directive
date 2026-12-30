@@ -29,7 +29,11 @@ These are web-session endpoints. Mobile authentication and device integration st
 
 ## What is NOT ready
 
-Mobile access requires EQUITENSA_MOBILE=1. See MOBILE-CONTRACT.md.
+Mobile access requires EQUITENSA_MOBILE=1. Plesk sets this on first deployment or upgrade if absent.
+After deploying the Git files, run `bash /var/www/vhosts/equitensa.de/equitensa-app/deploy/plesk.sh --enable-mobile` once to also override an existing off setting.
+Future runs without arguments retain the setting. Use `--disable-mobile` for an explicit opt-out.
+The deployment checks the HTTPS consent script and expects 401 AUTH_REQUIRED without credentials.
+See MOBILE-CONTRACT.md for device testing.
 
 Finance requires a secure PostgreSQL release with FINANCE_RELEASE=enabled outside demo.
 
