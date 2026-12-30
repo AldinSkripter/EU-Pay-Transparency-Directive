@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "Equitensa core web API — development handoff",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "description": "Existing /api endpoints only. NOT a production mobile API. Cookie auth today; OAuth/PKCE and /api/v1 are proposed, not implemented. Some nested response schemas are intentionally provisional."
   },
   "servers": [
@@ -133,9 +133,60 @@
           "country": {
             "type": "string",
             "enum": [
-              "DE",
-              "AT",
-              "SI"
+              "DE"
+            ]
+          },
+          "legalAccepted": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "legalVersion": {
+            "type": "string"
+          },
+          "street": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "postal": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "city": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "signer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "finance": {
+            "type": "object",
+            "properties": {
+              "plan": {
+                "type": "string",
+                "enum": [
+                  "finance_start",
+                  "finance_business",
+                  "finance_pro"
+                ]
+              },
+              "cycle": {
+                "type": "string",
+                "enum": [
+                  "monthly",
+                  "annual"
+                ]
+              }
+            },
+            "required": [
+              "plan",
+              "cycle"
             ]
           }
         },
@@ -143,7 +194,13 @@
           "email",
           "password",
           "companyName",
-          "country"
+          "country",
+          "legalAccepted",
+          "legalVersion",
+          "street",
+          "postal",
+          "city",
+          "signer"
         ]
       },
       "Login": {
@@ -768,8 +825,8 @@
           "data": {
             "type": "string",
             "format": "byte",
-            "maxLength": 2800000,
-            "description": "Base64 without data URL prefix; decoded maximum 2 MB"
+            "maxLength": 13333336,
+            "description": "Base64 without data URL prefix; decoded maximum 10,000,000 bytes"
           }
         },
         "required": [
@@ -833,6 +890,88 @@
     }
   },
   "paths": {
+    "/contracts/{country}": {
+      "get": {
+        "summary": "Published terms and version for registration",
+        "description": "Block submission if version or documents are missing.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "country",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "DE"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication/MFA required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Verification, origin or permission failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision or business-state conflict; reconcile before retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Feature unavailable, including production Finance release gate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health and runtime mode",
@@ -1559,8 +1698,8 @@
     },
     "/finance": {
       "get": {
-        "summary": "Finance development state and capabilities",
-        "description": "Production is intentionally blocked with FINANCE_RELEASE_NOT_ENABLED.",
+        "summary": "Finance state, access and capabilities",
+        "description": "Check needsSubscription, existingContract, pendingChoice and capabilities. A disabled deployment returns FINANCE_RELEASE_NOT_ENABLED.",
         "security": [
           {
             "webSession": []
@@ -1575,6 +1714,19 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "needsSubscription": {
+                      "type": "boolean"
+                    },
+                    "existingContract": {
+                      "type": "boolean"
+                    },
+                    "pendingChoice": {
+                      "type": "object",
+                      "nullable": true
+                    },
+                    "subscriptionStatus": {
+                      "type": "string"
+                    },
                     "state": {
                       "$ref": "#/components/schemas/FinanceState"
                     },
@@ -3295,7 +3447,7 @@
     },
     "/finance/documents/{id}/issue": {
       "post": {
-        "summary": "Validate and issue a test invoice with immutable originals",
+        "summary": "Validate and issue an invoice (real issuance in enabled production) with immutable originals",
         "description": "Country comes from authenticated company. Unsupported business cases fail. Reconcile after timeouts; never generate a new key blindly.",
         "security": [
           {

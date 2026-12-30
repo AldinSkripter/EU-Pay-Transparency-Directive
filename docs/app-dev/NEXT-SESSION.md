@@ -1,3 +1,5 @@
+> **30 December 2026 · [Current Flutter checklist](00-FLUTTER-PLAN.md)** takes precedence over older release notes. German issuer market only, DE/EN UI. Use the web API as a reference. Native session support is pending.
+
 # Next development session
 
 Historical session notes below. For the current Flutter kickoff and latest package rules, use [START-HERE-FLUTTER](START-HERE-FLUTTER.md) and [PACKAGES-AND-PARITY](PACKAGES-AND-PARITY.md).

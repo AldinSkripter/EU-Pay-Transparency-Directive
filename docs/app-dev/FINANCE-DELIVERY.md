@@ -1,3 +1,5 @@
+> **30 December 2026 · [Current Flutter checklist](00-FLUTTER-PLAN.md)** takes precedence over older release notes. German issuer market only, DE/EN UI. Use the web API as a reference. Native session support is pending.
+
 # Finance document delivery workflow
 
 All routes require the existing company session, verified email and Finance access. Current deployment gate remains demo-only. Native mobile authentication is a separate prerequisite.

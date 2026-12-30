@@ -1,3 +1,5 @@
+> **30 December 2026 · [Current Flutter checklist](00-FLUTTER-PLAN.md)** takes precedence over older release notes. German issuer market only, DE/EN UI. Use the web API as a reference. Native session support is pending.
+
 # Invoice system — consolidated Flutter contract v3
 
 15 November 2026. This is the current invoice change specification. It supersedes narrower domestic-only and EU-service-only scope statements in earlier handoffs. Web and Flutter use the same backend and persisted documents; do not reimplement calculation, numbering, PDF or XML generation in Dart.

@@ -1,3 +1,5 @@
+> **30 December 2026 · [Current Flutter checklist](00-FLUTTER-PLAN.md)** takes precedence over older release notes. German issuer market only, DE/EN UI. Use the web API as a reference. Native session support is pending.
+
 # Equitensa Finance release handoff
 
 The isolated demo cannot charge Stripe or issue live invoices. Keep FINANCE_RELEASE disabled until deployment prerequisites and acceptance checks are complete.

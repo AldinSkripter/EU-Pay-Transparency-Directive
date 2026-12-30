@@ -1,3 +1,5 @@
+> **30 December 2026 · [Current Flutter checklist](00-FLUTTER-PLAN.md)** takes precedence over older release notes. German issuer market only, DE/EN UI. Use the web API as a reference. Native session support is pending.
+
 # Finance packages and app/web parity
 
 Updated 15 November 2026. Canonical implementation: `shared/finance-plans.js` in the repository. Current catalogue version: `finance-2026-11-15`.
@@ -8,9 +10,9 @@ Updated 15 November 2026. Canonical implementation: `shared/finance-plans.js` in
 | Business | finance_business | 1999 | 2 | 23988 |
 | Pro | finance_pro | 2999 | 3 | 35988 |
 
-The former Start ID is retained for compatibility. Display Rechnungen in German or Računi in Slovenian. All have a 12-month minimum term. Business/Pro additional internal seats cost 699 net cents/month; annual payment is 12 times the monthly total, with no extra discount. Obtain authoritative totals from `POST /api/finance/quote`. Do not treat displayed prices as a completed purchase.
+The former Start ID is retained for compatibility. Display Rechnungen in German or Računi in Slovenian. All have a 12-month minimum term. Business/Pro additional internal seats cost 699 net cents/month; annual payment is 12 times the monthly total, with no extra discount. For eligible sessions obtain authoritative totals from `POST /api/finance/quote`. Do not treat displayed prices as a completed purchase.
 
-`POST /api/finance/demo-subscription` is explicitly a free local simulation. It saves the selected package and gates development operations. It is not a mobile checkout or production entitlement endpoint. No selected demo package means full exploration. Unknown package IDs fail closed. Existing records and downloads remain available after a downgrade; higher-package mutations are blocked. Actual invitations and independent production module access remain unreleased.
+`POST /api/finance/demo-subscription` is explicitly a free local simulation. It saves the selected package and gates development operations. It is not a mobile checkout or production entitlement endpoint. No selected demo package means full exploration. Unknown package IDs fail closed. Existing records and downloads remain available after a downgrade; higher-package mutations are blocked. Team invitations and standalone subscriptions are implemented on the web.
 
 ## Capability matrix
 
@@ -19,12 +21,12 @@ The former Start ID is retained for compatibility. Display Rechnungen in German 
 | Contacts, catalogue, offers and invoices | Yes | Yes | Yes | Development APIs |
 | Logo, invoice design, PDF and country XML | Yes | Yes | Yes | Supported test cases only |
 | Payment QR, manual invoice payment status | Yes | Yes | Yes | Development APIs |
-| Stored originals, ZIP/PDF, email draft | Yes | Yes | Yes | No automatic delivery |
+| Stored originals, ZIP/PDF, email draft | Yes | Yes | Yes | SMTP send for eligible issued documents |
 | Expenses and original receipt upload | No | Yes | Yes | Manual review required |
 | Photo/PDF recognition and receipt import | No | Yes | Yes | Camera UI supplied by Flutter |
-| Bank CSV and allocation | No | Yes | Yes | No live bank connection |
-| Recurring invoice drafts | No | No | Yes | Not automatic legal issuance |
-| Actual team invitations | No | Not released | Not released | Included seats are pricing definitions |
+| Bank CSV and allocation | No | Yes | Yes | Bank feed requires server capability |
+| Recurring invoice drafts | No | No | Yes | Optional approved automatic issuance for eligible cases |
+| Actual team invitations | No | Yes | Yes | Within purchased seats incl. owner |
 | Tax declarations or automatic submission | No | No | No | Intentionally removed |
 
 `403 FINANCE_PLAN_UPGRADE_REQUIRED` means show an upgrade explanation. Client visibility is not authorization: the server checks the saved package. Do not infer access from a locally selected price card or a successful quote. Production Finance still returns `503 FINANCE_RELEASE_NOT_ENABLED`.
