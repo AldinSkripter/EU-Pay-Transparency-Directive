@@ -9,7 +9,7 @@ export async function readFinanceReceipt(file,country){
  let worker,timer;
  try{return await new Promise((resolve,reject)=>{
   worker=new Worker(new URL('./finance-pdf-worker.js',import.meta.url),{workerData:{bytes:file.bytes,country},resourceLimits:{maxOldGenerationSizeMb:256}});
-  timer=setTimeout(()=>reject(Object.assign(new Error('FINANCE_OCR_TIMEOUT'),{status:408})),60000);
+  timer=setTimeout(()=>reject(Object.assign(new Error('FINANCE_OCR_TIMEOUT'),{status:408})),240000);
   worker.once('message',message=>message.error?reject(Object.assign(new Error(message.error),{status:400})):resolve(message.result));
   worker.once('error',reject);worker.once('exit',code=>{if(code!==0)reject(Object.assign(new Error('FINANCE_PDF_FAILED'),{status:400}));});
  });}finally{clearTimeout(timer);if(worker)await worker.terminate();pdfActive=false;}

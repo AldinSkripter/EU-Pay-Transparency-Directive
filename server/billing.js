@@ -1,3 +1,5 @@
+import {attachBuyer} from './stripe-buyer.js';
+import {invoiceAccess} from '../shared/invoice-access.js';
 import { createHmac, timingSafeEqual, randomUUID } from 'node:crypto';
 export { plans } from '../shared/plans.js';
 import { plans } from '../shared/plans.js';
@@ -7,9 +9,9 @@ export function subscriptionPlan(subscription, prices = {}) {
   const items=subscription?.items?.data;
   if (!Array.isArray(items) || items.length!==1 || items[0].quantity!==1) return null;
   const price=items[0].price?.id;
-  const matches=plans.flatMap(plan=>['monthly','annual'].map(interval=>({plan:plan.id,interval,key:`${plan.id}_${interval}`}))).filter(p=>price && prices[p.key]===price);
+  const matches=plans.filter(plan=>price && prices[plan.id+'_annual']===price);
   if (matches.length!==1) return null;
-  return {plan:matches[0].plan,interval:matches[0].interval};
+  return {plan:matches[0].id,interval:'annual'};
 }
 export function verifyStripeEvent(raw, signature, secret, now = Date.now()) {
   const fields = String(signature || '').split(',').map(s=>s.split('='));
@@ -20,33 +22,42 @@ export function verifyStripeEvent(raw, signature, secret, now = Date.now()) {
   if (!valid) throw new Error('INVALID_SIGNATURE');
   return JSON.parse(raw.toString());
 }
+import {invoiceCheckout,handle} from './pay-commercial.js';
 export function billingRoutes(app, {store,demo,billing,getBilling=async()=>({...billing,mode:demo?'sandbox':'stripe'}),stripeFetch=fetch}) {
-  app.get('/api/billing',async(req,res)=>{const billing=await getBilling(req),order=await store.activeOrder(req.session.company.id);const contract=order?await store.companyDocument(req.session.company.id,contractKey(order.id)):null;res.json({plans,contractVersion,mode:billing.mode==='sandbox'?'sandbox':billing.mode==='stripe'&&billing.secretKey&&billing.webhookSecret&&billing.origin?'stripe':'unconfigured',order:order?{...order,contract}:null});});
-  app.post('/api/billing/checkout',async(req,res)=> {
+  app.get('/api/billing',async(req,res)=>{const billing=await getBilling(req),order=await store.activeOrder(req.session.company.id);const contract=order?await store.companyDocument(req.session.company.id,contractKey(order.id)):null;const invoice=order?.status==='awaiting_payment'?await store.companyDocument(req.session.company.id,'pay_invoice'):null;
+    res.json({plans,intervals:['annual'],contractVersion,invoiceUrl:invoice&&invoice.id===order?.id?invoice.url:null,invoiceAvailable:(demo&&billing.mode==='sandbox')||(billing.mode==='stripe'&&process.env.PAY_INVOICES==='enabled'),mode:billing.mode==='sandbox'?'sandbox':billing.mode==='stripe'&&billing.secretKey&&billing.webhookSecret&&billing.origin?'stripe':'unconfigured',order:order?{...order,...invoiceAccess(order),contract}:null});});
+  app.post('/api/billing/checkout',async(req,res,next)=> {
     const billing=await getBilling(req),sandbox=demo&&billing.mode==='sandbox';
     const plan=plans.find(p=>p.id===req.body.plan), interval=req.body.interval;
-    if (!plan || !['monthly','annual'].includes(interval) || req.body.accepted !== true) return res.status(400).json({error:'INVALID_ORDER'});
+    if (!plan || interval!=='annual' || req.body.accepted !== true) return res.status(400).json({error:'INVALID_ORDER'});
     if(req.body.contractVersion!==contractVersion)return res.status(400).json({error:'CONTRACT_ACCEPTANCE_REQUIRED'});
     const existing=await store.activeOrder(req.session.company.id);
-    if (existing?.mode==='stripe' && !['cancelled','canceled','incomplete_expired'].includes(existing.status)) return res.status(409).json({error:'SUBSCRIPTION_ALREADY_EXISTS'});
+    if(req.body.invoice && !sandbox && process.env.PAY_INVOICES!=='enabled')return res.status(503).json({error:'INVOICE_DISABLED'});
+    if (existing?.mode==='stripe' && !(req.body.invoice && existing.status==='awaiting_payment') && !['cancelled','canceled','incomplete_expired'].includes(existing.status)) return res.status(409).json({error:'SUBSCRIPTION_ALREADY_EXISTS'});
     if (!sandbox && (billing.mode!=='stripe' || !billing.secretKey || !billing.webhookSecret || !billing.origin || !billing.prices?.[`${plan.id}_${interval}`])) return res.status(503).json({error:'BILLING_NOT_CONFIGURED'});
     if(!sandbox){
       const priceId=billing.prices[`${plan.id}_${interval}`];
       const response=await stripeFetch(`https://api.stripe.com/v1/prices/${encodeURIComponent(priceId)}`,{headers:{Authorization:`Bearer ${billing.secretKey}`},signal:AbortSignal.timeout(15000)});
       const price=await response.json();
-      if(!response.ok||price.id!==priceId||!price.active||price.currency!=='eur'||price.unit_amount!==plan[interval]*100||price.type!=='recurring'||price.recurring?.interval!==(interval==='annual'?'year':'month')||price.recurring?.interval_count!==1||price.recurring?.usage_type!=='licensed'||price.billing_scheme!=='per_unit'||price.tax_behavior==='inclusive'||price.livemode!==billing.secretKey.startsWith('sk_live_'))return res.status(503).json({error:'STRIPE_PRICE_MISMATCH'});
+      if(!response.ok||price.id!==priceId||!price.active||price.currency!=='eur'||price.unit_amount!==plan[interval]*100||price.type!=='recurring'||price.recurring?.interval!=='year'||price.recurring?.interval_count!==1||price.recurring?.usage_type!=='licensed'||price.billing_scheme!=='per_unit'||price.tax_behavior==='inclusive'||price.livemode!==billing.secretKey.startsWith('sk_live_'))return res.status(503).json({error:'STRIPE_PRICE_MISMATCH'});
     }
+    if(req.body.invoice)return handle(()=>invoiceCheckout({req,res,store,billing,plan,interval,sandbox,stripeFetch}))(req,res,next);
+    if(!sandbox && (await store.companyDocument(req.session.company.id,'pay_invoice'))?.id && !['cancelled','canceled'].includes(existing?.status))return res.status(409).json({error:'INVOICE_ALREADY_REQUESTED'});
     const order={id:randomUUID(),company_id:req.session.company.id,plan:plan.id,mode:sandbox?'sandbox':'stripe',stripe_environment:sandbox?null:billing.secretKey.startsWith('sk_test_')?'test':'live',status:'pending',interval};
     await store.createOrder(order);
     const contract=createContract(plan,interval,req.session.user.id);
     await store.saveCompanyDocument(order.company_id,contractKey(order.id),contract);
     await store.audit(order.company_id,'subscription_contract_accepted',{order_id:order.id,...contract});
     if (sandbox) return res.status(201).json({order, mode:'sandbox'});
-    const body=new URLSearchParams({mode:'subscription','line_items[0][price]':billing.prices[`${plan.id}_${interval}`],'line_items[0][quantity]':'1',client_reference_id:order.id,customer_email:req.session.user.email,success_url:`${billing.origin}/?checkout=success`,cancel_url:`${billing.origin}/?checkout=cancelled`,'automatic_tax[enabled]':'true','billing_address_collection':'required','tax_id_collection[enabled]':'true'});
+    const body=new URLSearchParams({mode:'subscription','payment_method_types[0]':'card','payment_method_types[1]':'sepa_debit','line_items[0][price]':billing.prices[`${plan.id}_${interval}`],'line_items[0][quantity]':'1',client_reference_id:order.id,customer_email:req.session.user.email,success_url:`${billing.origin}/?checkout=success`,cancel_url:`${billing.origin}/?checkout=cancelled`,'automatic_tax[enabled]':'false','billing_address_collection':'required','tax_id_collection[enabled]':'true'});
+    attachBuyer(body,req.stripeBuyer);
     body.set('subscription_data[metadata][contract_version]',contractVersion);
     body.set('subscription_data[metadata][minimum_months]','12');
     body.set('subscription_data[metadata][order_id]',order.id);
-    body.set('custom_text[submit][message]',`Minimum term: 12 months. ${interval==='monthly'?'12 monthly payments':'Annual payment'}; minimum total EUR ${contract.minimumNetTotal} excluding VAT. Cancellation effective no earlier than the end of the minimum term; then at the end of the billing period.`);
+    const country=req.session.company.country;
+    const terms=country==='SI'?'Letno plačilo vnaprej. Najmanjše trajanje 12 mesecev. Končna cena '+contract.minimumNetTotal+' EUR. Obrnjena davčna obveznost.':
+      'Jährliche Vorauszahlung. Mindestlaufzeit 12 Monate. Endpreis '+contract.minimumNetTotal+' EUR. '+(country==='DE'?'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.':'Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge).');
+    body.set('custom_text[submit][message]',terms);
     const response=await stripeFetch('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{Authorization:`Bearer ${billing.secretKey}`,'Content-Type':'application/x-www-form-urlencoded','Idempotency-Key':order.id},body,signal:AbortSignal.timeout(15000)});
     const session=await response.json();
     if (!response.ok) return res.status(502).json({error:'CHECKOUT_UNAVAILABLE'});

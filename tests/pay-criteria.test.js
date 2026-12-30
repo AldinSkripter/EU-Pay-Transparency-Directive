@@ -1,7 +1,8 @@
+import {tenantSession} from './tenant-session.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { suggestRanges, validateCriteria, criteriaDocument, vacancyDocument } from '../server/pay-criteria.js';
 import { renderText } from '../server/document-render.js';
@@ -54,7 +55,7 @@ async function boot(t) {
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}/api`;
   const request = (path, cookie, body) => fetch(base + path, { method: body === undefined ? 'GET' : 'POST', headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
-  const company = async (country, email) => { const r = await request('/auth/register', null, { email, password, companyName: `F ${country}`, country }); verifyAll(store); return r.headers.get('set-cookie').split(';')[0]; };
+  const company = async (country, email) => { const tenant=await tenantSession(store,country,email); return tenant.cookie; };
   return { request, company, store };
 }
 

@@ -1,6 +1,6 @@
 import {SaxesParser} from 'saxes';
 export function readEinvoiceXml(bytes){
- const raw=Buffer.from(bytes).toString('utf8');if(raw.length>2000000||/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('FINANCE_INVALID_XML');
+ const raw=Buffer.from(bytes).toString('utf8');if(raw.length>10000000||/<!DOCTYPE|<!ENTITY/i.test(raw))throw Error('FINANCE_INVALID_XML');
  const parser=new SaxesParser({xmlns:true}),stack=[];let root,count=0,rootAttributes={};
  parser.on('opentag',tag=>{if(++count>20000||stack.length>60)throw Error('FINANCE_XML_LIMIT');const node={name:tag.local,uri:tag.uri,text:'',children:[]};if(stack.length)stack.at(-1).children.push(node);else {root=node;rootAttributes=tag.attributes;}stack.push(node);});
  parser.on('text',text=>{if(stack.length)stack.at(-1).text+=text;});parser.on('cdata',text=>{if(stack.length)stack.at(-1).text+=text;});parser.on('closetag',()=>stack.pop());parser.write(raw).close();

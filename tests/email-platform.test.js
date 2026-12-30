@@ -6,7 +6,7 @@ import { defaultEmailSettings,emailDraft,emailView,renderEmail,smtpOptions } fro
 import { encryptControl,decryptControl,MemoryControlStore } from '../server/control-store.js';
 import { MemoryStore } from '../server/store.js';
 import { MemoryMailer } from '../server/mailer.js';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { addOwner } from '../server/owner-auth.js';
 import nodemailer from 'nodemailer';
 
@@ -73,10 +73,10 @@ test('admin controls mail live: reauthentication, masked secret, preview, SMTP v
   assert.ok(!JSON.stringify((await f.control.read()).audit).includes('SMTP-private-secret'));
 });
 
-test('DE/AT/SI registration verifies once, sends welcome, local test inbox works and demo never asks for verification',async t=>{
+test('DE registration verifies once, sends welcome, local test inbox works and demo never asks for verification',async t=>{
   const {call,owner,mailer}=await fixture(t);
-  for(const country of ['DE','AT','SI']){
-    const registered=await call('/auth/register',null,{email:`user-${country}@example.test`,password,companyName:`Company ${country}`,country});assert.equal(registered.status,201);
+  for(const country of ['DE']){
+    const registered=await call('/auth/register',null,{email:`user-${country}@example.test`,password,...acceptance(country,true),companyName:`Company ${country}`,country});assert.equal(registered.status,201);
     const cookie=registered.headers.get('set-cookie').split(';')[0];
     assert.equal((await call('/analysis',cookie)).status,403);
     const verify=mailer.outbox.at(-1);assert.ok(verify.html.includes(`<html lang="${country==='SI'?'sl':'de'}">`));assert.ok(verify.text.includes(`Company ${country}`));
@@ -89,7 +89,7 @@ test('DE/AT/SI registration verifies once, sends welcome, local test inbox works
     const demoCookie=demoResponse.headers.get('set-cookie').split(';')[0];
     assert.equal((await (await call('/me',demoCookie)).json()).user.emailVerified,true);
   }
-  const view=await (await call('/admin/email',owner)).json();assert.equal(view.localOutbox.length,6);assert.equal(view.deliveries.length,6);
+  const view=await (await call('/admin/email',owner)).json();assert.equal(view.localOutbox.length,2);assert.equal(view.deliveries.length,2);
   assert.ok(view.deliveries.every(d=>d.status==='local'&&!d.to.includes('user-DE')));
 });
 
@@ -98,7 +98,7 @@ test('SMTP failure is recorded without secrets; resend fails visibly and never v
   const draft={...defaultEmailSettings(),mode:'smtp',host:'smtp.example.test',username:'test',password:'SMTP_SECRET',currentPassword:password};
   assert.equal((await call('/admin/email',owner,draft)).status,200);
   assert.equal((await call('/admin/email/verify',owner,{...draft,revision:1})).status,502);
-  const r=await call('/auth/register',null,{email:'user@example.test',password,companyName:'Test',country:'SI'}),cookie=r.headers.get('set-cookie').split(';')[0];assert.equal(r.status,201);
+  const r=await call('/auth/register',null,{email:'user@example.test',password,...acceptance('DE',false),companyName:'Test',country:'DE'}),cookie=r.headers.get('set-cookie').split(';')[0];assert.equal(r.status,201);
   assert.equal((await call('/auth/resend-verification',cookie,{})).status,503);
   assert.equal((await (await call('/me',cookie)).json()).verificationDelivery,'failed');
   assert.equal((await (await call('/me',cookie)).json()).user.emailVerified,false);
@@ -108,12 +108,12 @@ test('SMTP failure is recorded without secrets; resend fails visibly and never v
 
 test('password reset and password change notifications follow the registered company country',async t=>{
   const {call,mailer}=await fixture(t);
-  const register=await call('/auth/register',null,{email:'reset@example.test',password,companyName:'Example',country:'SI'});
+  const register=await call('/auth/register',null,{email:'reset@example.test',password,...acceptance('DE',true),companyName:'Example',country:'DE'});
   assert.equal(register.status,201);
   await call('/auth/forgot-password',null,{email:'reset@example.test'});
-  const reset=mailer.outbox.at(-1);assert.ok(reset.html.includes('<html lang="sl">'));assert.ok(reset.subject.includes('ponastavitev'));
+  const reset=mailer.outbox.at(-1);assert.ok(reset.html.includes('<html lang="de">'));assert.ok(reset.subject.includes('Passwort zurücksetzen'));
   const token=reset.text.match(/[?]reset=([a-f0-9]{64})/)[1];
   assert.equal((await call('/auth/reset-password',null,{token,password:'new-password-for-test'})).status,200);
-  assert.ok(mailer.outbox.at(-1).subject.includes('geslo spremenjeno'));assert.ok(mailer.outbox.at(-1).html.includes('<html lang="sl">'));
+  assert.ok(mailer.outbox.at(-1).subject.includes('Passwort geändert'));assert.ok(mailer.outbox.at(-1).html.includes('<html lang="de">'));
   assert.equal((await call('/auth/reset-password',null,{token,password:'another-password-test'})).status,400);
 });

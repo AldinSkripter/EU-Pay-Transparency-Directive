@@ -6,7 +6,7 @@ Kako podatke iz HR i payroll sistema dovesti u aplikaciju (datoteka, API za slan
 
 Samostalna B2B aplikacija za Njemačku, Austriju i Sloveniju, u ovom repozitoriju. Cilj: jedan IONOS VPS, Ubuntu 24.04 i Plesk.
 
-Brend je **Equitensa**, s kupljenim domenama `equitensa.de`, `equitensa.at` i `equitensa.si`. Točne domene i `www` aliasi postavljeni su u tržišnom middlewareu i [env predlošku](.env.example). Njemačka i Austrija koriste njemački, Slovenija slovenski. Za DNS, TLS i Plesk povezivanje slijediti [upute za VPS](docs/IONOS-PLESK.md).
+Equitensa trenutno prodaje isključivo firmama u Njemačkoj. Domene equitensa.at i equitensa.si preusmjeravaju na https://equitensa.de. Za DNS i TLS pogledajte [upute za VPS](docs/IONOS-PLESK.md).
 
 ## Implementirano
 

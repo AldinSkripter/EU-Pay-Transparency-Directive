@@ -12,7 +12,7 @@ export class ConsoleMailer {
 export class SmtpMailer {
   deliveryMode = 'smtp';
   constructor(url, from) { this.transport = nodemailer.createTransport(url); this.from = from; }
-  async send({ to, subject, text, html }) { await this.transport.sendMail({ from: this.from, to, subject, text, html }); }
+  async send(message) { await this.transport.sendMail({ from: this.from, ...message }); }
 }
 export function runtimeMailer({ url, from, production }) {
   if (url) return new SmtpMailer(url, from || 'Equitensa <no-reply@equitensa.de>');

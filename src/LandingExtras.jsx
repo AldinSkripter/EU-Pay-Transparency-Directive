@@ -1,5 +1,5 @@
 import React from 'react';
-import {Scale,Tag,Layers,ScanSearch,Languages,FileSpreadsheet} from 'lucide-react';
+import {Scale,Layers,ScanSearch,Languages,FileSpreadsheet} from 'lucide-react';
 
 // Honest legal status per market. Dated, because it goes stale: update with docs/EU-COMPLIANCE.md.
 export function LegalStatus({L}) {
@@ -13,15 +13,30 @@ export function LegalStatus({L}) {
     <p className="status-note"><Scale size={16}/>{L('Sie prüfen und laden die Dokumente herunter. Anwendungsbereich, nationale Aktualisierungen und vollständige Eingangsdaten sind vor Verwendung zu prüfen. Die Software übermittelt keine Berichte.','Dokumente preverite in prenesete sami. Pred uporabo preverite področje uporabe, nacionalne spremembe in popolnost vhodnih podatkov. Programska oprema poročil ne pošilja.')}</p></section>;
 }
 
-export function WhyEquitensa({L,select}) {
+
+export function WhyEquitensa({L}) {
+  const t=(de,en)=>L(de,'',en);
   const items=[
-    [Tag,L('Preis sichtbar, kein Verkaufsgespräch','Cena je vidna, brez prodajnega pogovora'),L('Ab €1.428 im Jahr. Konto anlegen und selbst starten.','Od 1.428 € na leto. Ustvarite račun in začnite sami.')],
-    [Layers,L('Drei Pflichten in einem Werkzeug','Tri obveznosti v enem orodju'),L('Bericht und Entgeltbewertung (Art. 9–10), Auskunftsrecht der Beschäftigten (Art. 7), Gehaltsangaben und Kriterien (Art. 5–6).','Poročilo in ocena plač (čl. 9–10), pravica zaposlenih do informacij (čl. 7), podatki o plači in merila (čl. 5–6).')],
-    [ScanSearch,L('Daten prüfen, bevor sie zählen','Preverite podatke, preden štejejo'),L('Automatische Datenprüfung mit Korrekturen per Klick; optional mit KI-Vorschlägen, die Sie einzeln bestätigen.','Samodejni pregled podatkov s popravki z enim klikom; po želji predlogi umetne inteligence, ki jih potrdite posamično.')],
-    [Languages,L('Deutsch und Slowenisch','Nemščina in slovenščina'),L('Bericht und Dokumente richten sich nach dem Land Ihrer Gesellschaft.','Poročilo in dokumenti sledijo državi vaše družbe.')],
-    [FileSpreadsheet,L('Import aus Ihrem System','Uvoz iz vašega sistema'),L('DATEV, BMD, Pantheon, Personio und andere per Datei oder eigener API; viele Dateiformate und Zeichensätze.','DATEV, BMD, Pantheon, Personio in drugi z datoteko ali lastnim API; številne oblike datotek in kodiranj.')],
+    [FileSpreadsheet,t('Flexibler Import','Flexible imports'),t('CSV, Excel, XML und JSON in jedem Paket. Direkte HR-Anbindungen ab Growth.','CSV, Excel, XML and JSON in every plan. Direct HR connections from Growth.')],
+    [ScanSearch,t('Datenprüfung','Data checks'),t('Fehlende Angaben und doppelte Einträge vor der Berechnung korrigieren.','Correct missing values and duplicate entries before calculating.')],
+    [Layers,t('Berichte und Auskünfte','Reports and requests'),t('Sieben Kennzahlengruppen auswerten. Ab Prepare auch Anfragen von Beschäftigten beantworten.','Review seven groups of metrics. Reply to employee requests from Prepare onwards.')],
+    [Languages,t('Zweisprachige Oberfläche','Two interface languages'),t('Auf Deutsch oder Englisch arbeiten und den Bericht auf Deutsch erstellen.','Work in German or English and generate your report in German.')],
   ];
-  return <section className="public-section why-section" id="why"><div className="section-heading"><span className="eyebrow">{L('WARUM EQUITENSA','ZAKAJ EQUITENSA')}</span><h2>{L('Für Unternehmen mit 100 bis 2.500 Beschäftigten.','Za podjetja s 100 do 2.500 zaposlenimi.')}</h2><p>{L('Kein Beratungsprojekt, keine Demo-Pflicht: Daten hochladen, prüfen, Bericht vorbereiten.','Brez svetovalnega projekta, brez obveznega demo: naložite podatke, preverite, pripravite poročilo.')}</p></div>
-    <div className="why-grid">{items.map(([Icon,title,text])=><article key={title}><span><Icon size={20}/></span><h3>{title}</h3><p>{text}</p></article>)}</div>
-    <div className="why-cta"><button className="btn btn-primary" onClick={()=>select('prepare','annual')}>{L('Meinen Bericht vorbereiten','Pripravite moje poročilo')}</button></div></section>;
+  return <section className="public-section why-section" id="why">
+    <div className="why-panel">
+      <div className="why-intro">
+        <span>{t('Warum Equitensa','Why Equitensa')}</span>
+        <h2>{t('Vom kleinen Team bis zum Großunternehmen.','From small teams to large enterprises.')}</h2>
+        <p>{t('Ab 790 € im Jahr. Starten Sie direkt, ohne Verkaufsgespräch.','From €790 a year. Get started without a sales call.')}</p>
+        <svg viewBox="0 0 360 112" aria-hidden="true">
+          {[23,38,32,49,60,51,74,95,88,111].map((h,i)=><rect key={i} x={i*37} y={115-h} width="26" height={h} rx="6" fill="white" opacity={0.06+i*.022}/>)}
+          <path d="M-5 93 C55 64 64 98 115 68 S176 79 227 44 S302 54 366 2" fill="none" stroke="#d3c7ff" strokeWidth="2.5"/>
+          <circle cx="227" cy="44" r="10" fill="#ffffff38"/><circle cx="227" cy="44" r="5" fill="white"/>
+        </svg>
+      </div>
+      <div className="why-grid">{items.map(([Icon,title,text])=><article key={title}>
+        <h3><span><Icon size={20} aria-hidden="true"/></span>{title}</h3><p>{text}</p>
+      </article>)}</div>
+    </div>
+  </section>;
 }

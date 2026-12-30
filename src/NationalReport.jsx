@@ -1,3 +1,4 @@
+import {payFetch} from './pay-scope';
 import {payImportLimits} from '../shared/pay-import-limits.js';
 import React, { useEffect, useState } from 'react';
 import { api, Button, Field, TextField, CheckField, Notice, download, errorText } from './ui';
@@ -27,7 +28,7 @@ export default function NationalReport({ L, country, year }) {
     if (country === 'AT') setForm(blank());
   };
   const file = format => run(async () => {
-    const response = await fetch('/api/national-report/document', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ year, format }) });
+    const response = await payFetch('/api/national-report/document', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ year, format }) });
     if (!response.ok) { const result = await response.json(); throw new Error(result.error); }
     download(await response.arrayBuffer(), `equitensa-${country}-${year}-national.${format}`, response.headers.get('content-type'));
   });

@@ -8,3 +8,4 @@ if (import.meta.hot) import.meta.hot.data.root = root;
 root.render(<App/>);
 import './suite-surfaces.css';
 import './dashboard-layout.css';
+import './auth.css';

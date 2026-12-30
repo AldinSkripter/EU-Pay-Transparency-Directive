@@ -8,8 +8,8 @@ import {readEinvoiceXml} from './finance-xml-reader.js';
 const fail=()=>{throw Object.assign(new Error('FINANCE_INVALID_ATTACHMENT'),{status:400});};
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 export function validateFinanceAttachment(body){
-  if(typeof body.filename!=='string'||!body.filename.trim()||body.filename.length>200||typeof body.data!=='string'||body.data.length>2800000||! /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(body.data))fail();
-  const bytes=Buffer.from(body.data,'base64');if(!bytes.length||bytes.length>2000000)fail();let mime,extension;
+  if(typeof body.filename!=='string'||!body.filename.trim()||body.filename.length>200||typeof body.data!=='string'||body.data.length>13333336)fail();
+  const bytes=Buffer.from(body.data,'base64');if(!bytes.length||bytes.length>10000000||bytes.toString('base64')!==body.data)fail();let mime,extension;
   if(bytes.subarray(0,5).toString()==='%PDF-'&&bytes.subarray(Math.max(0,bytes.length-1024)).includes(Buffer.from('%%EOF'))){mime='application/pdf';extension='pdf';}
   else if(/^(?:\uFEFF)?\s*</.test(bytes.toString('utf8'))){try{readEinvoiceXml(bytes);mime='application/xml';extension='xml';}catch{fail();}}
   else {

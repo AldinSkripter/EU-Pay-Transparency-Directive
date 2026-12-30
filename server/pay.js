@@ -42,7 +42,37 @@ const median = values => {
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 };
 const gap = (male, female) => male === null || female === null || male === 0 ? null : (male - female) / male * 100;
-const round = n => !Number.isFinite(n) ? null : Number(n.toFixed(4));
+const round = n => !Number.isFinite(n) ? null : Number(n.toFixed(6));
+export const PAY_METHOD = 'EU-2023-970-Baseline-v1.0';
+
+// For near-boundary decisions compare exact rational totals, including unequal hours.
+// The tolerance only selects the exact path. It never pushes a result above 5%.
+function fraction(n) {
+  const [mantissa,exponent='0']=String(n).split('e');
+  const [whole,part='']=mantissa.split('.');
+  const scale=part.length-Number(exponent);
+  return [BigInt(whole+part)*10n**BigInt(Math.max(-scale,0)),10n**BigInt(Math.max(scale,0))];
+}
+function add([a,b],[c,d]){
+  let x=b,y=d;
+  while(y)[x,y]=[y,x%y];
+  return [a*(d/x)+c*(b/x),b*(d/x)];
+}
+function exactTotal(rows,hourly){
+  return rows.reduce((acc,r)=>{
+    if(hourly&&!r.paid_hours_annual)return add(acc,fraction(r.total_hourly));
+    const [a,b]=add(fraction(r.base_annual),fraction(r.bonuses_annual));
+    const [c,d]=hourly?fraction(r.paid_hours_annual):[1n,1n];
+    return add(acc,[a*d,b*c]);
+  },[0n,1n]);
+}
+function threshold(value,males,females,hourly){
+  if(value===null)return false;
+  if(Math.abs(Math.abs(value)-5)>1e-7)return Math.abs(value)>=5;
+  const [m,b]=exactTotal(males,hourly),[f,d]=exactTotal(females,hourly);
+  const x=m*d*BigInt(females.length),y=f*b*BigInt(males.length);
+  return x>0n && (x>y?x-y:y-x)*20n>=x;
+}
 // Directive (EU) 2023/970 Art. 10(1)(a): a joint pay assessment is triggered when the pay reporting shows a
 // difference in the average pay level between women and men of at least 5 % in any category of workers.
 // Pay level = gross annual pay and the corresponding gross hourly pay (Art. 3(1)(a)-(b)), so the alarm looks at
@@ -56,11 +86,12 @@ function groupMetrics(rows, minimum = 5) {
   const totalAnnual = r => r.base_annual + r.bonuses_annual;
   const reviewHourly = comparable ? gap(mean(males.map(r => r.total_hourly)), mean(females.map(r => r.total_hourly))) : null;
   const reviewAnnual = comparable ? gap(mean(males.map(totalAnnual)), mean(females.map(totalAnnual))) : null;
+  const recipients=(list,field)=>median(list.filter(r=>r.bonuses_annual>0).map(r=>r[field]));
   const g = (field, aggregate = mean) => suppressed ? null : round(gap(aggregate(males.map(r => r[field])), aggregate(females.map(r => r[field]))));
   return {
     count: rows.length, male_count: males.length, female_count: females.length, other_count: rows.filter(r => r.gender === 'O').length,
     suppressed, comparable, review_gap_hourly: round(reviewHourly), review_gap_annual: round(reviewAnnual),
-    review_required: [reviewHourly, reviewAnnual].some(value => value !== null && Math.abs(value) + 1e-9 >= REVIEW_THRESHOLD_PERCENT),
+    review_required: threshold(reviewHourly,males,females,true)||threshold(reviewAnnual,males,females,false),
     // Art. 9(10): explanation/remedy is not limited to the Art. 10 five-percent trigger.
     // Compare components as well: equal totals can conceal offsetting differences.
     explanation_required: comparable && ['base_annual', 'bonuses_annual', 'base_hourly', 'variable_hourly'].some(field => Math.abs(mean(males.map(r => r[field])) - mean(females.map(r => r[field]))) > 1e-8),
@@ -69,6 +100,10 @@ function groupMetrics(rows, minimum = 5) {
     annual_mean_gap: suppressed ? null : round(gap(mean(males.map(r => r.base_annual + r.bonuses_annual)), mean(females.map(r => r.base_annual + r.bonuses_annual)))),
     annual_median_gap: suppressed ? null : round(gap(median(males.map(r => r.base_annual + r.bonuses_annual)), median(females.map(r => r.base_annual + r.bonuses_annual)))),
     annual_base_gap: g('base_annual'), annual_variable_gap: g('bonuses_annual'), annual_median_variable_gap: g('bonuses_annual', median),
+    // Supplementary recipient-only medians stay separate from the Art. 9(d) population.
+    ...(minimum===0?{recipient_medians:Object.fromEntries([['male',males],['female',females]].map(([sex,list])=>[sex,{
+      annual:round(recipients(list,'bonuses_annual')),hourly:round(recipients(list,'variable_hourly'))
+    }]))}:{}),
     male_variable_receivers: suppressed ? null : round(males.filter(r => r.bonuses_annual > 0).length / males.length * 100),
     female_variable_receivers: suppressed ? null : round(females.filter(r => r.bonuses_annual > 0).length / females.length * 100),
   };
@@ -97,7 +132,7 @@ export function analyze(rows, { suppress = true } = {}) {
     });
   };
   const quartiles = bands(r => r.total_hourly), annual_quartiles = bands(r => r.base_annual + r.bonuses_annual);
-  return { ...overall, groups, quartiles, annual_quartiles, review_count: groups.filter(g => g.review_required).length, methodology: 'annual-pay / declared-annual-paid-hours; unadjusted M/F; minimum subgroup 5; separate hourly/annual quartiles; stable quartile ties; version 2' };
+  return { ...overall, groups, quartiles, annual_quartiles, review_count: groups.filter(g => g.review_required).length, methodology_version:PAY_METHOD, methodology: 'annual-pay / declared-annual-paid-hours; unadjusted M/F; minimum subgroup 5; separate hourly/annual quartiles; stable quartile ties; variable gaps include zeros' };
 }
 export function reportingSchedule(count) {
   const duty = obligation(count);

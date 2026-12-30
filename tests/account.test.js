@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { MemoryMailer } from '../server/mailer.js';
 import { totp } from '../server/owner-auth.js';
@@ -19,20 +19,20 @@ async function fixture(t) {
   return { store, mailer, request, link };
 }
 const cookieOf = response => response.headers.get('set-cookie').split(';')[0];
-const register = (request, extra = {}) => request('/auth/register', { body: { email: 'a@example.com', password, companyName: 'Acme', country: 'SI', ...extra } });
+const register = (request, extra = {}) => request('/auth/register', { body: { email: 'a@example.com', password, ...acceptance(extra.country||'DE',false),companyName: 'Acme', country: 'DE', ...extra } });
 
 test('registration needs an explicit country; the domain never picks the jurisdiction', async t => {
   const { request, store } = await fixture(t);
   assert.equal((await register(request, { country: undefined })).status, 400);
   assert.equal((await register(request, { country: 'FR' })).status, 400);
-  assert.equal((await register(request, { country: 'SI' })).status, 201);
-  assert.equal([...store.companies.values()][0].country, 'SI');
+  assert.equal((await register(request, { country: 'DE' })).status, 201);
+  assert.equal([...store.companies.values()][0].country, 'DE');
 });
 
 test('unverified accounts are confined until the emailed link is used, in the company language', async t => {
   const { request, link, mailer } = await fixture(t);
   const cookie = cookieOf(await register(request));
-  assert.match(mailer.outbox[0].subject, /potrdite/);
+  assert.match(mailer.outbox[0].subject, /bestätigen/);
   assert.equal((await request('/me', { cookie }).then(r => r.json())).user.emailVerified, false);
   for (const path of ['/analysis', '/reports/json', '/billing']) assert.equal((await request(path, { cookie })).status, 403, path);
   assert.equal((await request('/auth/verify-email', { body: { token: '0'.repeat(64) } })).status, 400);
@@ -43,9 +43,9 @@ test('unverified accounts are confined until the emailed link is used, in the co
   assert.equal((await request('/me', { cookie }).then(r => r.json())).user.emailVerified, true);
 });
 
-test('Austrian company gets a German email and resend replaces the old link', async t => {
+test('German company gets a German email and resend replaces the old link', async t => {
   const { request, link, mailer } = await fixture(t);
-  const cookie = cookieOf(await register(request, { country: 'AT' }));
+  const cookie = cookieOf(await register(request, { country: 'DE' }));
   assert.match(mailer.outbox[0].subject, /bestätigen/);
   const first = link('verify');
   await request('/auth/resend-verification', { body: {}, cookie });

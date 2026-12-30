@@ -105,7 +105,7 @@ export function noticeDocument(company, { year, contact }) {
   return { language, title: t.noticeTitle, subtitle: t.noticeSubtitle, status: String(year), coverLine: `${company.name} · ${year}`, recipientLine: '', keyFigures: [],
     sections: [{ id: 'intro', title: null, paragraphs: [t.noticeIntro] }, { id: 'steps', title: t.noticeSteps, paragraphs: t.noticeStepLines(contact).map((line, i) => `${i + 1}. ${line}`) }, { id: 'sent', title: null, paragraphs: [t.noticeSent] }] };
 }
-export const renderDocument = async (doc, format, company, title) => format === 'pdf' ? renderPdf(doc, { author: company.name, title }) : format === 'html' ? renderHtml(doc, { lang: doc.language, title }) : renderText(doc);
+export const renderDocument = async (doc, format, company, title) => format === 'pdf' ? renderPdf(doc, {demoOnly:company.demoOnly,  author: company.name, title }) : format === 'html' ? renderHtml(doc, { lang: doc.language, title }) : renderText(doc);
 export const mimeFor = format => format === 'pdf' ? 'application/pdf' : format === 'html' ? 'text/html; charset=utf-8' : 'text/plain';
 
 const cleanText = (value, max, required = false) => {
@@ -128,6 +128,7 @@ export function workerRightsRoutes(app, { store, secret, yearValue }) {
   }));
   // The employee ID travels in the body, never in a URL, and is not stored: only the pseudonym is compared.
   app.post('/api/requests/:id/answer', wrap(async (req, res) => {
+    if ((await store.activeOrder(req.session.company.id))?.plan==='starter') return res.status(402).json({error:'PREPARE_REQUIRED'});
     const company = req.session.company, request = await store.getInfoRequest(company.id, req.params.id);
     if (!request) throw new Error('REQUEST_NOT_FOUND');
     const year = yearValue(req.body.year), internalId = cleanText(req.body.internalId, 255, true), format = req.body.format || 'json';

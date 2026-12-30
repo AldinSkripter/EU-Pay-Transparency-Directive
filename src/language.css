@@ -1,0 +1,7 @@
+.eq-language{display:inline-flex;align-items:center;gap:2px;flex-shrink:0;border:1px solid #dcd7ed;border-radius:12px;background:#f4f2fa;padding:3px;vertical-align:middle}
+.eq-language.eq-language button{border:0;display:grid;place-items:center;min-width:34px;height:29px;min-height:0;padding:0 6px;font:650 12px/1 system-ui;letter-spacing:.03em;color:#534c68;border-radius:8px;cursor:pointer;background:transparent;transition:background .16s,color .16s}
+.eq-language.eq-language button:hover{background:#e8e2ff}
+.eq-language.eq-language button[aria-pressed=true]{color:white;background:#6645da;box-shadow:0 2px 5px #45229b26}
+.eq-language button:focus-visible{outline:2px solid #4826af;outline-offset:2px}
+html[lang=en] .hero-copy h1{overflow-wrap:normal}
+@media(max-width:640px){.eq-language.eq-language button{min-width:30px;font-size:11px;padding:0 4px}.finance-top .finance-country-picker{display:none}.fe-nav{flex-wrap:wrap;gap:8px}}

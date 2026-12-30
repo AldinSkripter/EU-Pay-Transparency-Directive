@@ -8,7 +8,7 @@ const day=value=>{
 // Current ledger snapshot, not a historical accounting reconstruction.
 export function financeReceivables(documents,asOf=new Date().toISOString().slice(0,10)){
   const today=day(asOf),buckets=Object.fromEntries(agingBuckets.map(key=>[key,0])),customers=new Map();
-  const rows=documents.filter(d=>d.kind==='invoice'&&d.status==='issued'&&day(d.issueDate)<=today).flatMap(d=>{
+  const rows=documents.filter(d=>d.kind==='invoice'&&!d.cancelledBy&&d.status==='issued'&&day(d.issueDate)<=today).flatMap(d=>{
     const paidCents=d.payments.filter(p=>day(p.paidOn)<=today).reduce((sum,p)=>sum+p.amountCents,0);
     const outstandingCents=Math.max(0,d.grossCents-paidCents);
     if(!outstandingCents)return [];

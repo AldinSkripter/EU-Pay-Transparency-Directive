@@ -1,7 +1,7 @@
+import {payCapacity} from './pay-capacity.js';
 import {parseImportInput} from './file-parser.js';
 import {validateImportContext} from './importer.js';
 import {emptyLedger,suggestPayrollMapping,ledgerHash} from './payroll-ledger.js';
-import {plans} from './billing.js';
 import {PayrollRecords} from './payroll-records.js';
 import {editPayrollInput,validatePayrollEdits} from './payroll-edits.js';
 
@@ -55,7 +55,7 @@ export function payrollRoutes(app,{store,secret,yearValue,parseInput=req=>parseI
     if(req.body.contextConfirmed!==true)throw new Error('IMPORT_CONFIRMATION_REQUIRED');
     const inspected=await records.inspect(req.session.company.id,year,options(req,year));if(inspected.state.version!==state.version)throw Error('PAYROLL_VERSION_CONFLICT');const calculation=inspected.calculation;
     if(!calculation.ready)return res.status(422).json({error:'PAYROLL_INCOMPLETE',errors:calculation.errors});
-    const order=await store.activeOrder(req.session.company.id),plan=plans.find(p=>p.id===order?.plan),limit=plan&&['active','sandbox_active'].includes(order.status)?plan.limit:250;
+    const {limit}=await payCapacity(store,req.session.company.id);
     if(calculation.rows.length>limit)return res.status(422).json({error:'PLAN_EMPLOYEE_LIMIT',limit});
     const fingerprint=ledgerHash(contents(state.document));
     const latest=await store.latestSnapshot(req.session.company.id,year);

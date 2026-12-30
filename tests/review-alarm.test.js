@@ -30,7 +30,7 @@ test('the threshold is applied to the unrounded gap', () => {
   // 4.99996 % would display as 5.0000 once rounded to four decimals but is below the legal threshold.
   const rows = team('A', 6, 6, { womenPay: 100 * (1 - 0.0499996) });
   const result = group(rows, 'A');
-  assert.equal(result.review_gap_hourly, 5);
+  assert.equal(result.review_gap_hourly, 4.99996);
   assert.equal(result.review_required, false);
 });
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import Anthropic from '@anthropic-ai/sdk';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { MemoryControlStore } from '../server/control-store.js';
 import { createAssistant, buildAssistantContext, validateSuggestions } from '../server/ai-assistant.js';
@@ -21,7 +21,7 @@ async function boot(t, assistant) {
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}/api`;
   const post = (path, cookie, body) => fetch(base + path, { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: JSON.stringify(body) });
-  const r = await post('/auth/register', null, { email: 'hr@example.test', password, companyName: 'Firma', country: 'DE' });
+  const r = await post('/auth/register', null, { email: 'hr@example.test', password, ...acceptance('DE',false),companyName: 'Firma', country: 'DE' });
   verifyAll(store);
   const cookie = r.headers.get('set-cookie').split(';')[0];
   return { store, post: (path, body) => post(path, cookie, body), json: async (path, body) => { const response = await post(path, cookie, body); return { status: response.status, body: await response.json() }; } };

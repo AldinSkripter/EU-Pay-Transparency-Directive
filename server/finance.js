@@ -1,3 +1,8 @@
+import {invoiceAccess} from '../shared/invoice-access.js';
+import {watermark,FINANCE_MARK} from './demo-guard.js';
+import {datev} from './finance-datev.js';
+import {financeCheckout} from './finance-stripe.js';
+import {reverse,seal} from './finance-final.js';
 import {randomUUID,randomBytes,createHash,timingSafeEqual} from 'node:crypto';
 import {paymentQr,drawQr,urlMatrix,svgData} from './finance-qr.js';
 import {rateLimit} from 'express-rate-limit';
@@ -129,19 +134,37 @@ function expenseFields(body,state,id){
   if(state.expenses.some(e=>e.id!==id&&e.supplier.toLowerCase()===supplier.toLowerCase()&&e.reference===reference))fail('FINANCE_DUPLICATE_EXPENSE',409);
   return {supplier,reference,incurredOn,amountCents,category,currency:'EUR',status:'recorded',note:text(body.note||'',1000)};
 }
-export function financeRoutes(app,{store,demo,accountKey,control}){
+export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilling,stripeFetch}){
   const vault=new FinanceFileVault({key:accountKey,demo});
-  // Existing HR sessions do not grant production Finance permissions. The module
-  // stays closed outside isolated demos until its own roles/entitlements ship.
-  app.use('/api/finance',(req,res,next)=>demo?next():res.status(503).json({error:'FINANCE_RELEASE_NOT_ENABLED'}));
+  const released=!demo&&secure&&store.pool&&process.env.FINANCE_RELEASE==='enabled';
+  app.use('/api/finance',async(req,res,next)=>{
+    if(req.delegated)return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
+    if(demo){
+      const path=req.path.toLowerCase().replace(/\/$/,'');
+      if(path==='/datev'||path==='/einvoice-preview'||(path.endsWith('/issue')&&req.body?.format))
+        return res.status(403).json({error:'FINANCE_PAID_EXPORT_REQUIRED'});
+      return next();
+    }
+    if(!released)return res.status(503).json({error:'FINANCE_RELEASE_NOT_ENABLED'});
+    if(req.path==='/checkout'&&req.method==='POST')return financeCheckout(req,res,store.pool,await getBilling(req),stripeFetch);
+    const row=(await store.pool.query('SELECT * FROM finance_subscriptions WHERE company_id=$1',[req.session.company.id])).rows[0];
+    if(row?.status!=='active'&&invoiceAccess(row).paymentStatus!=='PENDING_PAYMENT'){
+      if(req.method==='GET'&&req.path==='/')return res.json({state:financeInitial(req.session.company),demo:false,needsSubscription:true,subscriptionStatus:invoiceAccess(row).paymentStatus||row?.status});
+      return res.status(402).json({error:'FINANCE_SUBSCRIPTION_REQUIRED'});
+    }
+    req.financeSubscription={...financeQuote(row.plan,row.seats,row.interval),status:'active',...invoiceAccess(row)};
+    if(/\/share\/?$/i.test(req.path))return res.status(403).json({error:'FINANCE_SHARE_DISABLED'});
+    next();
+  });
   const wrap=fn=>async(req,res,next)=>{try{const feature=financeRouteFeature(req.path,req.method);if(feature&&!financeHasFeature((await load(req)).subscription?.plan,feature))fail('FINANCE_PLAN_UPGRADE_REQUIRED',403);await fn(req,res);}catch(e){if(e.status)return res.status(e.status).json({error:e.message,fields:e.fields});next(e);}};
-  const load=req=>store.companyDocument(req.session.company.id,'finance_v1').then(s=>s||financeInitial(req.session.company));
+  const load=req=>store.companyDocument(req.session.company.id,'finance_v1').then(s=>({...s||financeInitial(req.session.company),...(demo?{}:{subscription:req.financeSubscription})}));
   const mutate=(req,fn)=>store.mutateFinance(req.session.company.id,financeInitial(req.session.company),s=>{
+    if(!demo)s.subscription=req.financeSubscription;
     const feature=financeRouteFeature(req.path,req.method);if(feature&&!financeHasFeature(s.subscription?.plan,feature))fail('FINANCE_PLAN_UPGRADE_REQUIRED',403);
     if(!Number.isSafeInteger(req.body.revision)||req.body.revision!==s.revision)fail('FINANCE_VERSION_CONFLICT',409);
     const result=fn(s);log(s,req.session.user.id,req.path,result?.id||null);return {state:s,result};
   });
-  app.get('/api/finance',wrap(async(req,res)=>{const state=await load(req);res.json({state,country:financeCountries[state.country],plans:financePlans,demo,stage:'development',capabilities:{recurringDrafts:true,bankCsv:true,reminderDrafts:true,structuredEInvoice:false,bankFeed:false,ocr:true,photoOcr:true,pdfOcr:true,structuredInvoiceDrafts:true,liveCheckout:false,teamInvitations:false}});}));
+  app.get('/api/finance',wrap(async(req,res)=>{const state=await load(req);res.json({state,country:financeCountries[state.country],plans:financePlans,demo,stage:demo?'development':'production',capabilities:{recurringDrafts:true,bankCsv:true,reminderDrafts:true,structuredEInvoice:!demo&&validatorAvailable(),bankFeed:false,ocr:true,photoOcr:true,pdfOcr:true,structuredInvoiceDrafts:!demo,liveCheckout:!demo,teamInvitations:false}});}));
   app.post('/api/finance/settings',wrap(async(req,res)=>res.json(await mutate(req,s=>{s.profile=validateFinanceProfile(req.body,s.country);s.countryConfirmed=true;}))));
   app.post('/api/finance/designs',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>{
     s.designs??=[];if(s.designs.length>=30)fail('FINANCE_RECORD_LIMIT');
@@ -156,7 +179,7 @@ export function financeRoutes(app,{store,demo,accountKey,control}){
   app.get('/api/finance/tax-options',wrap(async(req,res)=>{
     const s=await load(req),buyer=s.contacts.find(c=>c.id===req.query.contactId);
     if(!buyer)fail('FINANCE_CONTACT_REQUIRED');
-    res.set('Cache-Control','no-store').json({issuerCountry:s.country,customerCountry:buyer.country,currency:'EUR',productionEnabled:false,options:availableTaxTreatments(buyer,s.country).map(id=>({id,category:taxCategory({taxTreatment:id}),rates:zeroTax({taxTreatment:id})?['0']:financeCountries[s.country].rates,notice:taxNotice(s.country,id),requiredEvidence:taxEvidenceFields[id]}))});
+    res.set('Cache-Control','no-store').json({issuerCountry:s.country,customerCountry:buyer.country,currency:'EUR',productionEnabled:!demo,options:availableTaxTreatments(buyer,s.country).map(id=>({id,category:taxCategory({taxTreatment:id}),rates:zeroTax({taxTreatment:id})?['0']:financeCountries[s.country].rates,notice:taxNotice(s.country,id),requiredEvidence:taxEvidenceFields[id]}))});
   }));
   app.post('/api/finance/preview',wrap(async(req,res)=>{const state=await load(req);res.json({document:{...draft(req.body,state),status:'draft',number:null}});}));
   app.post('/api/finance/qr-preview',wrap(async(req,res)=>{
@@ -186,7 +209,7 @@ export function financeRoutes(app,{store,demo,accountKey,control}){
     const s=await store.companyDocument(company,'finance_v1'),share=s?.documents.find(d=>d.id===document)?.share;
     if(!share||Date.parse(share.expiresAt)<=Date.now()||!timingSafeEqual(Buffer.from(share.tokenHash,'hex'),createHash('sha256').update(token).digest()))return res.sendStatus(404);
     const original=share.snapshot.originals?.find(file=>file.extension==='pdf');
-    const pdf=original?await vault.get(company,original):await financePdf(share.snapshot,share.issuer,share.country);
+    const pdf=original?await vault.get(company,original):await financePdf({...share.snapshot,demo:true},share.issuer,share.country);
     res.type('pdf').set('Content-Disposition','inline; filename="equitensa-document.pdf"').send(pdf);
   }));
   app.post('/api/finance/expenses/:id/attachments',wrap(async(req,res)=>{
@@ -216,7 +239,7 @@ export function financeRoutes(app,{store,demo,accountKey,control}){
   }))));
   app.post('/api/finance/bank/:id/allocate',wrap(async(req,res)=>res.json(await mutate(req,s=>{
     const t=(s.bankTransactions||[]).find(t=>t.id===req.params.id),d=s.documents.find(d=>d.id===req.body.documentId);if(!t||!d)fail('FINANCE_NOT_FOUND',404);
-    if(req.body.confirm!==true||t.amountCents<=0||d.kind!=='invoice'||d.status!=='issued')fail('FINANCE_PAYMENT_NOT_ALLOWED');
+    if(req.body.confirm!==true||t.amountCents<=0||d.kind!=='invoice'||d.cancelledBy||d.status!=='issued')fail('FINANCE_PAYMENT_NOT_ALLOWED');
     const allocated=s.documents.reduce((n,d)=>n+d.payments.filter(p=>p.bankTransactionId===t.id).reduce((n,p)=>n+p.amountCents,0),0),outstanding=d.grossCents-d.payments.reduce((n,p)=>n+p.amountCents,0),amount=safe(decimal(req.body.amount,2));
     if(amount<=0||amount>t.amountCents-allocated||amount>outstanding||t.bookedOn<d.issueDate)fail('FINANCE_INVALID_AMOUNT');
     const payment={id:randomUUID(),amountCents:amount,paidOn:t.bookedOn,reference:t.externalId,bankTransactionId:t.id};d.payments.push(payment);return payment;
@@ -271,11 +294,12 @@ export function financeRoutes(app,{store,demo,accountKey,control}){
   app.get('/api/finance/documents/:id/reminder.eml',wrap(async(req,res)=>{
     const s=await load(req),d=s.documents.find(d=>d.id===req.params.id);if(!d)fail('FINANCE_NOT_FOUND',404);
     const outstanding=d.grossCents-d.payments.reduce((n,p)=>n+p.amountCents,0);
-    if(d.kind!=='invoice'||d.status!=='issued'||outstanding<=0||d.dueDate>=today())fail('FINANCE_REMINDER_NOT_ALLOWED',409);
+    if(d.kind!=='invoice'||d.cancelledBy||d.status!=='issued'||outstanding<=0||d.dueDate>=today())fail('FINANCE_REMINDER_NOT_ALLOWED',409);
     const email=s.contacts.find(c=>c.id===d.contactId)?.email||d.customer.email;if(!email||! /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,}$/i.test(email))fail('FINANCE_CUSTOMER_EMAIL_REQUIRED');
     const sl=s.country==='SI',amount=new Intl.NumberFormat(financeCountries[s.country].locale,{style:'currency',currency:'EUR'}).format(outstanding/100);
-    const subject=(sl?'TEST: Opomnik za račun ':'TEST: Zahlungserinnerung ')+d.number;
-    const body=sl?`TESTNI OSNUTEK – ni poslano.\n\nSpoštovani,\nza račun ${d.number} z zapadlostjo ${d.dueDate} je evidentiran odprt znesek ${amount}. Prosimo, preverite stanje in nas kontaktirajte, če je plačilo že opravljeno.\n\n${d.issuer?.name||s.profile.name}`:`TESTENTWURF – nicht versendet.\n\nGuten Tag,\nfür Rechnung ${d.number} mit Fälligkeit ${d.dueDate} ist ein offener Betrag von ${amount} erfasst. Bitte prüfen Sie den Stand und melden Sie sich, falls Ihre Zahlung bereits erfolgt ist.\n\n${d.issuer?.name||s.profile.name}`;
+    const subject=(demo?'TEST: ':'')+(sl?'Opomnik za račun ':'Zahlungserinnerung ')+d.number;
+    const message=sl?`TESTNI OSNUTEK – ni poslano.\n\nSpoštovani,\nza račun ${d.number} z zapadlostjo ${d.dueDate} je evidentiran odprt znesek ${amount}. Prosimo, preverite stanje in nas kontaktirajte, če je plačilo že opravljeno.\n\n${d.issuer?.name||s.profile.name}`:`TESTENTWURF – nicht versendet.\n\nGuten Tag,\nfür Rechnung ${d.number} mit Fälligkeit ${d.dueDate} ist ein offener Betrag von ${amount} erfasst. Bitte prüfen Sie den Stand und melden Sie sich, falls Ihre Zahlung bereits erfolgt ist.\n\n${d.issuer?.name||s.profile.name}`;
+    const body=demo?message:message.slice(message.indexOf('\n\n')+2);
     const encoded=Buffer.from(body).toString('base64').match(/.{1,76}/g).join('\r\n');
     res.type('message/rfc822').set('Content-Disposition',`attachment; filename="reminder-${d.number}.eml"`).send(`To: ${email}\r\nSubject: =?UTF-8?B?${Buffer.from(subject).toString('base64')}?=\r\nX-Unsent: 1\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${encoded}\r\n`);
   }));
@@ -341,20 +365,21 @@ export function financeRoutes(app,{store,demo,accountKey,control}){
     }
     if(s.revision!==req.body.revision)fail('FINANCE_VERSION_CONFLICT',409);
     if(d.status!=='draft')fail('FINANCE_ALREADY_ISSUED',409);
-    // No production issuance before independent module entitlements and document review.
-    if(!demo)fail('FINANCE_RELEASE_NOT_ENABLED',503);
+
     if(req.body.confirm!==true||req.body.taxScopeConfirmed!==true)fail('FINANCE_CONFIRMATION_REQUIRED');
     const format=req.body.format;
     const missing=issuanceProblems(s,d).filter(problem=>!(format&&problem==='structured_einvoice_not_yet_validated'));if(missing.length)fail('FINANCE_ISSUE_BLOCKED',422,missing);
     const key=`${d.kind}-${d.issueDate.slice(0,4)}`,sequence=(s.sequence[key]||0)+1;s.sequence[key]=sequence;
-    Object.assign(d,{number:`${d.kind==='offer'?'AN':'RE'}-${d.issueDate.slice(0,4)}-${String(sequence).padStart(5,'0')}`,status:'issued',issuer:structuredClone({...s.profile,...d.appearance}),country:s.country,issuedAt:new Date().toISOString(),demo:true});
+    Object.assign(d,{number:`${d.kind==='offer'?'AN':'RE'}-${d.issueDate.slice(0,4)}-${String(sequence).padStart(5,'0')}`,status:'issued',issuer:structuredClone({...s.profile,...d.appearance}),country:s.country,issuedAt:new Date().toISOString(),demo});
     const generated=[];
+    if(demo&&format)fail('FINANCE_PAID_EXPORT_REQUIRED',403);
     if(format){const output=await validatedEinvoice(d,d.issuer,s.country,format,()=>financePdf(d,d.issuer,s.country,{pdfa:true}));generated.push({...output,format});}
     if(!generated.some(file=>file.extension==='pdf'))generated.push({bytes:await financePdf(d,d.issuer,s.country),mime:'application/pdf',extension:'pdf',format:'pdf',validation:'visual-document'});
     const originals=[];let committed;
     try{
       for(const file of generated){const metadata=await vault.put(companyId,{bytes:file.bytes,filename:`${d.number}-${file.format}.${file.extension}`,mime:file.mime,extension:file.extension,size:file.bytes.length,sha256:createHash('sha256').update(file.bytes).digest('hex')});originals.push({...metadata,format:file.format,validation:file.validation,createdAt:d.issuedAt});}
       d.originals=originals;if(requestKey)d.issuanceRequest={key:requestKey,hash:requestHash};
+      if(d.kind==='invoice')seal(d);
       committed=await mutate(req,current=>{const target=current.documents.find(item=>item.id===d.id);if(!target||target.status!=='draft')fail('FINANCE_ALREADY_ISSUED',409);current.sequence[key]=sequence;Object.assign(target,d);delete target.share;return target;});
     }catch(error){
       // A database connection error can occur after COMMIT. Never delete an
@@ -364,9 +389,47 @@ export function financeRoutes(app,{store,demo,accountKey,control}){
     }
     res.json(committed);
   }));
+  app.post('/api/finance/datev',wrap(async(req,res)=>{
+    const bytes=datev(await load(req),req.body);
+    res.set({'Content-Type':'text/csv; charset=windows-1252','Content-Disposition':'attachment; filename="'+(req.body.summary?'Kontrolle':'EXTF_Buchungsstapel')+'.csv"'}).send(bytes);
+  }));
+  app.post('/api/finance/documents/:id/reverse',wrap(async(req,res)=>{
+    const state=await load(req),companyId=req.session.company.id;
+    const source=state.documents.find(d=>d.id===req.params.id);
+    const {kind,confirm}=req.body;
+    if(!source||source.kind!=='invoice'||source.status!=='issued'||source.cancelledBy||source.demo!==demo)fail('FINANCE_ALREADY_ISSUED',409);
+    if(!['storno','credit'].includes(kind)||confirm!==true)fail('FINANCE_CONFIRMATION_REQUIRED');
+    if(state.revision!==req.body.revision)fail('FINANCE_VERSION_CONFLICT',409);
+    const dateNow=today(),key=kind+'-'+dateNow.slice(0,4),seq=(state.sequence[key]||0)+1;
+    const d=reverse(source,(kind==='credit'?'GS':'ST')+'-'+dateNow.slice(0,4)+'-'+String(seq).padStart(5,'0'),dateNow,kind);
+    const files=[],format=source.originals?.find(f=>f.format!=='pdf')?.format;
+    if(demo&&format)fail('FINANCE_PAID_EXPORT_REQUIRED',403);
+    // A type 381 credit reverses the original positive amounts. Never negate twice.
+    if(format){
+      const payload={...source,number:d.number,issueDate:d.issueDate,dueDate:d.dueDate,note:'',
+        creditFor:{number:source.number,issueDate:source.issueDate}};
+      const output=await validatedEinvoice(payload,d.issuer,state.country,format,()=>financePdf(d,d.issuer,state.country,{pdfa:true}));
+      files.push({...output,format});
+    }
+    if(!files.some(f=>f.extension==='pdf'))files.push({bytes:await financePdf(d,d.issuer,state.country),mime:'application/pdf',extension:'pdf',format:'pdf'});
+    d.originals=[];
+    try{
+      for(const {bytes,mime,extension,format,validation} of files){
+        const file=await vault.put(companyId,{bytes,filename:d.number+'.'+extension,mime,extension,size:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')});
+        d.originals.push({...file,format,validation,createdAt:d.issuedAt});
+      }
+      seal(d);
+      const result=await mutate(req,s=>{
+        const target=s.documents.find(item=>item.id===source.id);
+        if(s.revision!==state.revision||!target||target.cancelledBy)fail('FINANCE_VERSION_CONFLICT',409);
+        target.cancelledBy=d.id;delete target.share;s.sequence[key]=seq;s.documents.push(d);return d;
+      });
+      res.status(201).json(result);
+    }catch(e){if(e.status)await Promise.all(d.originals.map(file=>vault.discard(companyId,file.id)));throw e}
+  }));
   app.post('/api/finance/documents/:id/payment',wrap(async(req,res)=>res.json(await mutate(req,s=>{
     const d=s.documents.find(d=>d.id===req.params.id);if(!d)fail('FINANCE_NOT_FOUND',404);
-    if(d.status!=='issued'||d.kind!=='invoice')fail('FINANCE_PAYMENT_NOT_ALLOWED');
+    if(d.cancelledBy||d.status!=='issued'||d.kind!=='invoice')fail('FINANCE_PAYMENT_NOT_ALLOWED');
     const amount=safe(decimal(req.body.amount,2)),paid=d.payments.reduce((v,p)=>v+p.amountCents,0);
     const paidOn=date(req.body.paidOn);if(amount<=0||amount>d.grossCents-paid||paidOn>today()||paidOn<d.issueDate)fail('FINANCE_INVALID_AMOUNT');
     const reference=text(req.body.reference||'',100);d.payments.push({id:randomUUID(),amountCents:amount,paidOn,reference});return d;
@@ -385,7 +448,7 @@ export function financeRoutes(app,{store,demo,accountKey,control}){
   app.post('/api/finance/documents/:id/delivery',wrap(async(req,res)=>res.json(await mutate(req,s=>{
     const d=s.documents.find(item=>item.id===req.params.id);if(!d)fail('FINANCE_NOT_FOUND',404);return recordExternalDelivery(d,req.body,req.session.user.id);
   }))));
-  app.get('/api/finance/einvoice-capabilities',wrap(async(req,res)=>res.json({formats:einvoiceProfiles[req.session.company.country],validatorAvailable:validatorAvailable(),productionReleased:false,scope:'private-domestic-b2b-EUR-positive-VAT',deliveryConnected:false})));
+  app.get('/api/finance/einvoice-capabilities',wrap(async(req,res)=>res.json({formats:einvoiceProfiles[req.session.company.country],exportAllowed:!demo,validatorAvailable:validatorAvailable(),productionReleased:!demo&&validatorAvailable(),scope:'private-EUR',deliveryConnected:false})));
   app.post('/api/finance/einvoice-preview',rateLimit({windowMs:60000,limit:5}),wrap(async(req,res)=>{
     const s=await load(req);if(!s.countryConfirmed)fail('FINANCE_COUNTRY_MISMATCH');
     const d={...draft(req.body,s),number:'TEST-PREVIEW',status:'draft',demo:true};
@@ -421,7 +484,7 @@ export function financeRoutes(app,{store,demo,accountKey,control}){
   app.get('/api/finance/documents/:id/pdf',wrap(async(req,res)=>{
     const s=await load(req),d=s.documents.find(d=>d.id===req.params.id);if(!d)fail('FINANCE_NOT_FOUND',404);
     const original=d.originals?.find(file=>file.extension==='pdf');
-    const issuer=d.issuer||{...s.profile,...d.appearance};const output=original?await vault.get(req.session.company.id,original):await financePdf(d,issuer,s.country);
+    const issuer=d.issuer||{...s.profile,...d.appearance};const output=original?await vault.get(req.session.company.id,original):await financePdf({...d,demo:demo||d.demo},issuer,s.country);
     res.type('pdf').set({'Content-Disposition':`attachment; filename="${d.number||'draft-'+d.id}.pdf"`,'Cache-Control':'no-store'}).send(output);
   }));
   app.get('/api/finance/documents/:id/originals/:file',wrap(async(req,res)=>{
@@ -432,11 +495,11 @@ export function financeRoutes(app,{store,demo,accountKey,control}){
     const s=await load(req);res.set('Content-Disposition','attachment; filename="finance-export.json"').json({format:'equitensa-finance-v1',exportedAt:new Date().toISOString(),...s});
   }));
 }
-export function financePdf(d,issuer,country,{pdfa=false}={}){return new Promise((resolve,reject)=>{
+export function financePdf(d,issuer,country,{pdfa=false,seller=country}={}){return new Promise((resolve,reject)=>{
   const payment=d.kind==='invoice'?paymentQr(d,issuer,country):null;
   const design={template:'signature',font:'sans',density:'comfortable',logoPosition:'right',textColor:'#272238',surfaceColor:'#f4f1fc',fontSize:10,logoWidth:100,pageMargin:45,blocks:[],...issuer.design};
   const margin=design.pageMargin,width=595.28-2*margin;
-  const pdf=new PDFDocument({size:'A4',margin,...(pdfa?{subset:'PDF/A-1b',pdfVersion:'1.4'}:{})}),buffers=[];pdf.on('data',c=>buffers.push(c));pdf.on('end',()=>resolve(Buffer.concat(buffers)));pdf.on('error',reject);
+  const pdf=new PDFDocument({size:'A4',bufferPages:true,margin,...(pdfa?{subset:'PDF/A-1b',pdfVersion:'1.4'}:{})}),buffers=[];pdf.on('data',c=>buffers.push(c));pdf.on('end',()=>resolve(Buffer.concat(buffers)));pdf.on('error',reject);
   const fonts={serif:['C:/Windows/Fonts/georgia.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf'],mono:['C:/Windows/Fonts/consola.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf']};
   const font=[...(fonts[design.font]||[]),process.env.PDF_FONT_PATH,'C:/Windows/Fonts/arial.ttf','/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'].find(p=>p&&existsSync(p));
   if(!font){pdf.end();reject(new Error('PDF_FONT_REQUIRED'));return;}pdf.font(font);
@@ -445,13 +508,14 @@ export function financePdf(d,issuer,country,{pdfa=false}={}){return new Promise(
   if(design.template==='editorial')pdf.rect(30,25,535,80).fill(design.surfaceColor);
   if(issuer.logo)pdf.image(Buffer.from(issuer.logo.split(',')[1],'base64'),design.logoPosition==='left'?margin:595.28-margin-design.logoWidth,35,{fit:[design.logoWidth,55]});
   const titleX=issuer.logo&&design.logoPosition==='left'?margin+design.logoWidth+20:margin;
-  const title=(d.kind==='offer'?design.offerTitle:design.invoiceTitle)||(d.kind==='offer'?(sl?'Ponudba':'Angebot'):(sl?'Račun':'Rechnung'));
+  const title=d.reversalOf?(sl?'Dobropis':d.kind==='credit'?'Rechnungskorrektur':'Stornorechnung'):(d.kind==='offer'?design.offerTitle:design.invoiceTitle)||(d.kind==='offer'?(sl?'Ponudba':'Angebot'):(sl?'Račun':'Rechnung'));
   if(design.template!=='business')pdf.fillColor(issuer.accent).fontSize(design.titleSize||24).text(title,titleX,45,{width:width-(issuer.logo?design.logoWidth+20:0),align:design.titleAlign||'left'});
   pdf.x=margin;pdf.y=Math.max(115,pdf.y+20);
   pdf.fillColor(design.textColor).fontSize(design.fontSize).text(d.status==='draft'?`${d.number?d.number+' · ':''}${sl?'OSNUTEK – ni izdan račun':'ENTWURF – keine ausgestellte Rechnung'}`:d.number,{width});
+  if(d.reversalOf)pdf.text((sl?'Popravek računa št. ':d.kind==='credit'?'Gutschrift zu Rechnung Nr. ':'Storno zu Rechnung Nr. ')+d.reference);
   if(d.demo)pdf.text(sl?'TESTNI DOKUMENT – brez dejanske dobave':'TESTDOKUMENT – keine tatsächliche Lieferung');
   const partiesY=pdf.y+25,colWidth=(width-30)/2;
-  pdf.fontSize(design.fontSize+1).text(issuer.name,margin,partiesY,{width:colWidth}).fontSize(design.fontSize).text(`${issuer.address}\n${issuer.postalCode} ${issuer.city}\n${country}\n${issuer.vatId||issuer.taxId}`,{width:colWidth});
+  pdf.fontSize(design.fontSize+1).text(issuer.name,margin,partiesY,{width:colWidth}).fontSize(design.fontSize).text(`${issuer.address}\n${issuer.postalCode} ${issuer.city}\n${seller}\n${issuer.vatId||issuer.taxId}`,{width:colWidth});
   const issuerBottom=pdf.y;
   pdf.fontSize(design.fontSize+1).text(d.customer.name,margin+colWidth+30,partiesY,{width:colWidth}).fontSize(design.fontSize).text(`${d.customer.address}\n${d.customer.postalCode} ${d.customer.city}\n${d.customer.country}\n${d.customer.vatId||''}`,{width:colWidth});
   pdf.y=Math.max(issuerBottom,pdf.y)+25;pdf.x=margin;
@@ -502,5 +566,6 @@ export function financePdf(d,issuer,country,{pdfa=false}={}){return new Promise(
   };
   if(payment)qrBlock(payment.matrix,`${payment.format}${payment.testOnly?' · TEST':''}`,payment.testOnly?(sl?'Testni prikaz – ni plačilni nalog.':'Testvorschau – kein Zahlungsauftrag.'):`${issuer.name}\n${issuer.iban}\n${money(d.grossCents)}\n${d.number}\n${sl?'Koda namena: OTHR · Sklic: SI99':'In der Banking-App prüfen und bestätigen.'}`);
   if(d.share&&Date.parse(d.share.expiresAt)>Date.now())qrBlock(urlMatrix(d.share.url),sl?'Odpri dokument':'Dokument öffnen',`${sl?'Velja do':'Gültig bis'} ${d.share.expiresAt.slice(0,10)}\n${sl?'Vsak s povezavo lahko odpre kopijo PDF.':'Jeder mit diesem Link kann die PDF-Kopie öffnen.'}`);
+  if(d.demo)watermark(pdf,font,FINANCE_MARK,pdfa);
   pdf.end();
 });}

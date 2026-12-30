@@ -3,7 +3,7 @@ import { initReactI18next } from 'react-i18next';
 const de = {
   tagline: 'Gleiche Arbeit. Klare Entscheidungen.', dashboard: 'Übersicht', analysis: 'Entgeltanalyse', integrations: 'Integrationen', reports: 'Berichte',
   workspace: 'ARBEITSBEREICH', help: 'Für faire Vergütung in Europa.', welcome: 'Entgelttransparenz beginnt mit Klarheit.',
-  intro: 'Verbinden Sie Ihre Daten, erkennen Sie Entgeltlücken und bereiten Sie die nächsten Schritte vor. Für Deutschland, Österreich und Slowenien.',
+  intro: 'Verbinden Sie Ihre Daten, erkennen Sie Entgeltlücken und bereiten Sie die nächsten Schritte vor. Für Deutschland.',
   demoStart: 'Demo erkunden', demoNote: '180 synthetische Datensätze. Eigener temporärer Arbeitsbereich. Keine echten Personaldaten in der Demo verwenden.',
   login: 'Anmelden', register: 'Konto erstellen', companyName: 'Unternehmen', email: 'Geschäftliche E-Mail', password: 'Passwort (mind. 12 Zeichen)',
   logout: 'Abmelden', overview: 'Vergütung im Überblick', overviewSub: 'Aus Ihren Daten werden nachvollziehbare Entscheidungen.',
@@ -28,14 +28,14 @@ const de = {
   importedSuccess: '{{count}} Datensätze importiert. Der bisherige Datenstand bleibt in der Datenbank erhalten.',
   importedDemoSuccess: '{{count}} synthetische Datensätze importiert. Demo-Daten bleiben nur bis zum Neustart erhalten.',
   reportTitle: 'Von der Analyse zum Bericht.', reportSub: 'Dokumentieren, intern abstimmen und die behördliche Abgabe vorbereiten.',
-  draft: 'Arbeitsentwurf', draftNote: 'Die lokalen Meldewege und offiziellen Schemas für DE, AT und SI sind noch nicht validiert. Diese Dateien dienen der internen Vorbereitung und sind keine bestätigten Behördenvorlagen.',
+  draft: 'Arbeitsentwurf', draftNote: 'Die lokalen Meldewege und offiziellen Schemas für Deutschland sind noch nicht validiert. Diese Dateien dienen der internen Vorbereitung und sind keine bestätigten Behördenvorlagen.',
   pdf: 'PDF-Bericht', pdfSub: 'Lesbarer Überblick für HR und Geschäftsführung.', csv: 'CSV-Auswertung', csvReportSub: 'Aggregierte Kennzahlen für die Weiterverarbeitung.',
   xml: 'XML-Arbeitsentwurf', xmlSub: 'Internes Schema; kein offizielles AJPES-Format.', txt: 'Textbericht', txtSub: 'Kopierbare Auswertung mit Berechnungsmethode.',
   reportYear: 'Daten des Jahres {{year}}', allCategories: 'Alle Kategorien', loading: 'Wird geladen …', error: 'Die Aktion konnte nicht abgeschlossen werden.',
   INVALID_LOGIN: 'E-Mail oder Passwort ist ungültig.', INVALID_REGISTRATION: 'Bitte gültige Angaben und ein Passwort mit 12–128 Zeichen eingeben.',
   EMAIL_EXISTS: 'Diese E-Mail-Adresse ist bereits registriert.', IMPORT_VALIDATION_FAILED: 'Der Import enthält Fehler. Es wurden keine Daten gespeichert.',
   INVALID_CSV: 'CSV-Datei konnte nicht gelesen werden.', CSV_REQUIRED: 'Bitte CSV-Daten auswählen oder einfügen.', INVALID_ROW_COUNT: 'Es sind 1–10.000 Zeilen erlaubt.',
-  line: 'Zeile', annual: 'Jährliche Vergütung', privacy: 'Kleine Gruppen geschützt', markets: 'DE · AT · SI',
+  line: 'Zeile', annual: 'Jährliche Vergütung', privacy: 'Kleine Gruppen geschützt', markets: 'Deutschland',
 };
 const sl = {
   tagline: 'Enako delo. Jasne odločitve.', dashboard: 'Pregled', analysis: 'Analiza plač', integrations: 'Integracije', reports: 'Poročila',
@@ -70,7 +70,7 @@ const sl = {
   reportYear: 'Podatki za leto {{year}}', allCategories: 'Vse kategorije', loading: 'Nalaganje …', error: 'Dejanja ni bilo mogoče zaključiti.',
   INVALID_LOGIN: 'E-poštni naslov ali geslo ni veljavno.', INVALID_REGISTRATION: 'Vnesite veljavne podatke in geslo z 12–128 znaki.', EMAIL_EXISTS: 'E-poštni naslov je že registriran.',
   IMPORT_VALIDATION_FAILED: 'Uvoz vsebuje napake. Podatki niso bili shranjeni.', INVALID_CSV: 'Datoteke CSV ni bilo mogoče prebrati.', CSV_REQUIRED: 'Izberite ali prilepite podatke CSV.',
-  INVALID_ROW_COUNT: 'Dovoljenih je 1–10.000 vrstic.', line: 'Vrstica', annual: 'Letno plačilo', privacy: 'Majhne skupine so zaščitene', markets: 'DE · AT · SI',
+  INVALID_ROW_COUNT: 'Dovoljenih je 1–10.000 vrstic.', line: 'Vrstica', annual: 'Letno plačilo', privacy: 'Majhne skupine so zaščitene', markets: 'Deutschland',
 };
 i18n.use(initReactI18next).init({ resources: { de: { translation: de }, sl: { translation: sl } }, lng: 'de', fallbackLng: 'de', interpolation: { escapeValue: false } });
 export default i18n;

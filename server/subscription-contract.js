@@ -1,7 +1,7 @@
 import { contractVersion, minimumTermMonths } from '../shared/plans.js';
 export const contractKey = id => `bc_${id}`;
 export function createContract(plan, interval, userId, now = new Date()) {
-  return {version:contractVersion,minimumMonths:minimumTermMonths,acceptedAt:now.toISOString(),acceptedBy:userId,plan:plan.id,interval,currency:'EUR',netCharge:plan[interval],minimumNetTotal:plan.monthly*12,employeeLimit:plan.limit,renewal:interval==='annual'?'annual':'monthly',startedAt:null,cancelAt:null};
+  return {version:contractVersion,minimumMonths:minimumTermMonths,acceptedAt:now.toISOString(),acceptedBy:userId,plan:plan.id,interval,currency:'EUR',netCharge:plan[interval],minimumNetTotal:interval==='annual'?plan.annual:plan.monthly*12,employeeLimit:plan.limit,renewal:interval==='annual'?'annual':'monthly',startedAt:null,cancelAt:null};
 }
 export function anniversary(start) {
   const d=new Date(start),day=d.getUTCDate();

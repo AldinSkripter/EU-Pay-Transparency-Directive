@@ -1,3 +1,4 @@
+import {tenantSession} from './tenant-session.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -10,7 +11,7 @@ import {reportData} from '../server/reports.js';
 for(const country of ['DE','AT','SI'])test(`${country}: encrypted row pages reach the complete annual snapshot and all seven EU indicator groups`,async t=>{
  const store=new MemoryStore(),secret='s'.repeat(64),server=createApp({store,secret,demo:true}).listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>{server.closeAllConnections();server.close();});
  const origin=`http://127.0.0.1:${server.address().port}`,send=(path,body,cookie)=>fetch(origin+'/api'+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
- const demo=await send('/demo',{country}),cookie=demo.headers.get('set-cookie').split(';')[0],jobs=[];
+ const {cookie}=await tenantSession(store,country),jobs=[];
  const upload=async(name,csv,kind)=>{
   const bytes=Buffer.from(csv),created=await send('/pay-imports',{name,size:bytes.length},cookie);assert.equal(created.status,201);const {job}=await created.json();jobs.push(job.id);
   const put=await fetch(origin+`/api/pay-imports/${job.id}/chunks/0`,{method:'PUT',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/octet-stream','X-Chunk-SHA256':createHash('sha256').update(bytes).digest('hex')},body:bytes});assert.equal(put.status,200);

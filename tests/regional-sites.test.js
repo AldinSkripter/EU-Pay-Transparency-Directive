@@ -18,7 +18,7 @@ function fetch(url,options={}) {
 }
 
 test('regional links preserve only the public module and never authentication parameters',()=>{
-  for(const country of ['DE','AT','SI']) {
+  for(const country of ['DE']) {
     assert.equal(regionalUrl(country,'/finance'),regionalSites[country].origin+'/finance');
     assert.equal(regionalUrl(country,'/?reset=secret'),regionalSites[country].origin+'/');
     assert.equal(regionalUrl(country,'/admin'),regionalSites[country].origin+'/');
@@ -26,11 +26,11 @@ test('regional links preserve only the public module and never authentication pa
   assert.throws(()=>regionalUrl('FR'),/INVALID_COUNTRY/);
 });
 
-test('all regional hosts expose the correct public market without changing an authenticated company',async t=>{
+test('only DE accepts sales, alias domains redirect without forwarding sensitive URLs',async t=>{
   const app=createApp({store:new MemoryStore(),demo:true,secret:'regional-test-secret'});
   const server=app.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>server.close());
   const base=`http://127.0.0.1:${server.address().port}`;
-  for(const [country,locale] of [['DE','de-DE'],['AT','de-AT'],['SI','sl-SI']]) {
+  for(const [country,locale] of [['DE','de-DE']]) {
     const host=`equitensa.${country.toLowerCase()}`;
     for(const alias of [host,`www.${host}`]) {
       const response=await fetch(base+'/api/context',{headers:{host:alias}});
@@ -38,10 +38,18 @@ test('all regional hosts expose the correct public market without changing an au
       assert.equal((await response.json()).market.locale,locale);
     }
   }
-  const response=await fetch(base+'/api/demo',{method:'POST',headers:{host:'equitensa.si',origin:'http://equitensa.si','content-type':'application/json'},body:JSON.stringify({country:'AT'})});
-  assert.equal(response.status,200);
-  const cookie=response.headers.get('set-cookie').split(';')[0];
-  const me=await fetch(base+'/api/me',{headers:{host:'equitensa.si',cookie}});
-  assert.equal((await me.json()).company.country,'AT');
+  for(const country of ['AT','SI']){
+    assert.throws(()=>regionalUrl(country),/INVALID_COUNTRY/);
+    const domain='equitensa.'+country.toLowerCase();
+    for(const host of [domain,'www.'+domain]){
+      const r=await fetch(base+'/finance?reset=secret',{headers:{host}});
+      assert.equal(r.status,301);assert.equal(r.headers.get('location'),'https://equitensa.de');
+      assert.equal((await fetch(base+'/api/demo',{method:'POST',headers:{host}})).status,403);
+    }
+    for(const endpoint of ['demo','auth/register']){
+      const r=await fetch(base+'/api/'+endpoint,{method:'POST',headers:{host:'equitensa.de',origin:'http://equitensa.de','content-type':'application/json'},body:JSON.stringify({country,email:'buyer@example.com',companyName:'Example',password:'strong-password-123'})});
+      assert.equal(r.status,400);assert.equal((await r.json()).error,'INVALID_COUNTRY');
+    }
+  }
   assert.equal((await fetch(base+'/api/context',{headers:{host:'equitensa.si.attacker.test'}})).status,421);
 });

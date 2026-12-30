@@ -17,6 +17,7 @@ export function financeHasFeature(planId, feature) {
   return level >= ({bank:1, expenses:1, recurring:2}[feature] ?? 0);
 }
 export function financeRouteFeature(path, method) {
+  path=path.toLowerCase();
   if (method !== 'POST') return null; // Retain access to existing records/exports after a downgrade.
   if (/^\/api\/finance\/bank(?:\/|$)/.test(path)) return 'bank';
   if (/^\/api\/finance\/(expenses|receipt-scan|receipt-import)(?:\/|$)/.test(path)) return 'expenses';

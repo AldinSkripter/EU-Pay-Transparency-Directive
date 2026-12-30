@@ -2,9 +2,9 @@ import {readFile,writeFile,mkdir} from 'node:fs/promises';
 const base=new URL('../',import.meta.url),out=new URL('docs/app-dev/',base);
 await mkdir(out,{recursive:true});
 const inventory=[];
-for(const file of ['app','account','finance','billing','company-brand']){
+for(const file of ['app','account','finance','billing','company-brand','pay-office','pay-commercial']){
  const source=await readFile(new URL(`server/${file}.js`,base),'utf8');
- for(const match of source.matchAll(/app\.(get|post|put|patch|delete)\('([^']+)'/g)){
+ for(const match of source.matchAll(/app\.(get|post|put|patch|delete)\(\s*'([^']+)'/g)){
   if(match[2].includes('webhook'))continue;
   inventory.push({method:match[1].toUpperCase(),path:match[2],source:`server/${file}.js`,line:source.slice(0,match.index).split('\n').length});
  }

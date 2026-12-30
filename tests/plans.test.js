@@ -1,22 +1,24 @@
+import {previewGap,displayGap,compactGap} from '../shared/pay-preview.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {plans,recommendPlan,planRange,annualSavingsPercent,obligation,upcomingDeadlines} from '../shared/plans.js';
+import {plans,paySeats,recommendPlan,planRange,annualSavingsPercent,obligation,upcomingDeadlines} from '../shared/plans.js';
 import {reportingSchedule} from '../server/pay.js';
 import {reportingPlan} from '../server/regulatory.js';
 
-test('package prices: new prices use the same annual total for monthly and annual billing',()=>{
-  assert.deepEqual(plans.map(p=>[p.id,p.monthly,p.annual,p.limit]),[['prepare',119,1428,249],['growth',249,2988,999],['scale',499,5988,2500]]);
-  for(const plan of plans){const saving=annualSavingsPercent(plan);assert.equal(saving,0);assert.equal(plan.annual,plan.monthly*12);}
-  assert.ok(plans.every((p,i)=>!i||(p.monthly>plans[i-1].monthly&&p.annual>plans[i-1].annual&&p.limit>plans[i-1].limit)));
+test('package prices: monthly equivalents match the prepaid annual price',()=>{
+  assert.deepEqual(plans.map(p=>[p.id,p.monthly,p.annual,p.limit]),[['starter',66,790,99],['prepare',291,3490,149],['growth',541,6490,249],['scale',824,9890,999],['enterprise',1324,15890,null]]);
+  for(const plan of plans){const saving=annualSavingsPercent(plan);assert.equal(saving,0);assert.equal(Math.round(plan.annual/12),plan.monthly);}
+  assert.ok(plans.every((p,i)=>!i||(p.monthly>plans[i-1].monthly&&p.annual>plans[i-1].annual&&(p.limit===null||p.limit>plans[i-1].limit))));
 });
 
 test('size recommendation picks the smallest package that covers the headcount',()=>{
   const pick=n=>recommendPlan(n)?.id??null;
-  assert.deepEqual([1,99,249].map(pick),['prepare','prepare','prepare']);
-  assert.deepEqual([250,999].map(pick),['growth','growth']);
-  assert.deepEqual([1000,2500].map(pick),['scale','scale']);
-  assert.deepEqual([2501,0,-5,1.5,NaN].map(pick),[null,null,null,null,null]);
-  assert.deepEqual(plans.map(p=>planRange(p)),[{from:1,to:249},{from:250,to:999},{from:1000,to:2500}]);
+  assert.deepEqual(plans.map(p=>paySeats[p.id]),[2,5,10,Infinity,Infinity]);
+  for(const [lo,hi,id] of [[1,99,'starter'],[100,149,'prepare'],[150,249,'growth'],[250,999,'scale'],[1000,100000,'enterprise']]){
+    assert.equal(pick(lo),id);assert.equal(pick(hi),id);
+  }
+  assert.deepEqual([Infinity,0,-5,1.5,NaN].map(pick),[null,null,null,null,null]);
+  assert.deepEqual(plans.map(p=>planRange(p)),[{from:1,to:99},{from:100,to:149},{from:150,to:249},{from:250,to:999},{from:1000,to:null}]);
 });
 
 test('Directive 2023/970 Art. 9(2)-(5) thresholds and first deadlines',()=>{
@@ -45,4 +47,34 @@ test('server reporting schedule and plan use the same rules as the pricing page'
   assert.equal(reportingPlan('AT',2029,180,'authority').euMinimum.dueForReferenceYear,'2030-06-07');
   assert.equal(reportingPlan('AT',2030,120,'authority').euMinimum.dueForReferenceYear,'2031-06-07');
   assert.equal(reportingPlan('AT',2026,80,'authority').euMinimum.firstDue,null);
+});
+test('pay gap preview compares exact cents before display rounding',()=>{
+  assert.equal(previewGap('4200','4500').percent.toFixed(1),'6.7');
+  assert.equal(previewGap('9500,10','10000').atLeastFive,false);
+  assert.equal(previewGap('9500.00','10000').atLeastFive,true);
+  assert.equal(previewGap('9499.90','10000').atLeastFive,true);
+  assert.equal(previewGap('10500','10000').percent,-5);
+  for(const v of ['','-1','1,000.00','123.456','xx'])assert.equal(previewGap(v,'100'),null);
+  assert.equal(previewGap('12','0'),null);
+});
+test('calculator distinguishes equal pay, rounding, direction and threshold boundaries',()=>{
+  const de=(a,b)=>displayGap(previewGap(a,b),'de-DE');
+  assert.equal(de('4500','4500'),'0');
+  assert.equal(de('4200','4500'),'≈ 6,666667');
+  assert.equal(de('4499,99','4500'),'≈ 0,000222');
+  assert.equal(de('4500,01','4500'),'≈ −0,000222');
+  assert.equal(de('4275','4500'),'5');
+  assert.equal(de('9500000.01','10000000'),'< 5');
+  assert.equal(de('9499999.99','10000000'),'> 5');
+  assert.equal(de('9999999.99','10000000'),'< 0,000001');
+  assert.equal(displayGap(previewGap('12.5','20'),'en-GB'),'37.5');
+});
+
+test('dial rounds exact half cents symmetrically and preserves threshold direction',()=>{
+  const dial=v=>compactGap(previewGap(v,'10000'),'de-DE');
+  assert.equal(dial('9899.50'),'≈ 1,01');
+  assert.equal(dial('10100.50'),'≈ −1,01');
+  assert.equal(dial('9500.10'),'4,999');
+  assert.equal(dial('9499.90'),'5,001');
+  assert.equal(dial('9999.99'),'0,0001');
 });

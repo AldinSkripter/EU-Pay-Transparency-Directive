@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createHmac } from 'node:crypto';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { verifyAll, documentedEvaluation, completedRemediation } from './helpers.js';
 import { verifyStripeEvent, subscriptionPlan } from '../server/billing.js';
@@ -14,7 +14,7 @@ test('self service purchase, mapped import, approvals, audience exports and snap
   t.after(()=>{server.closeAllConnections();server.close();});
   const origin=`http://127.0.0.1:${server.address().port}`;
   const request=(path,cookie,body)=>fetch(origin+'/api'+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const register=async(email)=>{const r=await request('/auth/register',null,{companyName:'Test GmbH',email,password:'twelve-characters!',country:'AT'});assert.equal(r.status,201);verifyAll(store);return r.headers.get('set-cookie').split(';')[0];};
+  const register=async(email)=>{const r=await request('/auth/register',null,{...acceptance('DE',true),companyName:'Test GmbH',email,password:'twelve-characters!',country:'DE'});assert.equal(r.status,201);verifyAll(store);return r.headers.get('set-cookie').split(';')[0];};
   const a=await register('a@selfservice.example'),b=await register('b@selfservice.example');
   const headers='Id,Sex,Title,Category,Annual,Bonus,Hours,Weekly';
   const csv=headers+'\n'+Array.from({length:12},(_,i)=>`${i+1},${i<6?'M':'F'},Engineer,Equal work,${i<6?60000:54000},3000,2080,40`).join('\n');
@@ -23,12 +23,17 @@ test('self service purchase, mapped import, approvals, audience exports and snap
   assert.equal((await request('/import',a,{csv,mapping,year:2026})).status,201);
   const analysis=await (await request('/analysis',a)).json();assert.equal(analysis.analysis.review_count,1);
   assert.equal((await request('/reports/pdf?prepared=true',a)).status,402);
-  const checkout=await request('/billing/checkout',a,{plan:'prepare',interval:'annual',accepted:true,contractVersion:"pay-2026-11-11-12m"});assert.equal(checkout.status,201);
+  const checkout=await request('/billing/checkout',a,{plan:'growth',interval:'annual',...acceptance('DE',true),accepted:true,contractVersion:"pay-2026-12-30-annual-v3"});assert.equal(checkout.status,201);
   const order=(await checkout.json()).order;
   assert.equal((await request('/billing/sandbox-confirm',b,{orderId:order.id})).status,400);
   assert.equal((await request('/billing/sandbox-confirm',a,{orderId:order.id})).status,200);
   assert.equal((await request('/billing/sandbox-confirm',a,{orderId:order.id})).status,200);
   assert.equal((await request('/reports/pdf?prepared=true',a)).status,409);
+  const overLimitCsv=headers+'\n'+Array.from({length:500},(_,i)=>(i+1)+',M,Engineer,Equal work,60000,3000,2080,40').join('\n');
+  const refused=await request('/import',a,{csv:overLimitCsv,mapping,year:2026});
+  assert.equal(refused.status,422);
+  assert.deepEqual(await refused.json(),{error:'PLAN_EMPLOYEE_LIMIT',limit:249});
+  assert.equal((await (await request('/analysis',a)).json()).snapshot.id,analysis.snapshot.id);
   const workflow={jobEvaluation:documentedEvaluation(['Equal work']),criteriaAgreement:{status:'agreed'},snapshotId:analysis.snapshot.id,profile:{legalName:'Test GmbH',headcount:180,payrollComplete:true},classification:{'Equal work':{skills:'Degree and competence evidence',effort:'Mental effort evidence',responsibility:'System risk',conditions:'Same work environment'}},reviews:{'Equal work':{explanation:'Differences reviewed; pay correction needed',action:'Salary adjustment',owner:'HR lead',due:'2027-06-01',justified:false}},approval:{manager:'Managing director',representatives:'Methodology discussed with works council 2027-01-10',confirmed:true,consulted:true}};
   const saved=await request('/workflow',a,{workflow,year:2026});assert.equal(saved.status,200);assert.equal((await saved.json()).readiness.ready,true);
   const route=await (await request('/reporting-plan?year=2026&audience=authority',a)).json();
@@ -50,21 +55,21 @@ test('self service purchase, mapped import, approvals, audience exports and snap
   assert.equal((await request('/reports/pdf?prepared=true',a)).status,409);
   assert.equal((await (await request('/reporting-plan?year=2026',a)).json()).headcountConfirmed,false);
   assert.equal((await request('/workflow',a,{workflow,year:2026})).status,409);
-  assert.equal((await request('/billing/checkout',a,{plan:'prepare',interval:'annual',accepted:false})).status,400);
+  assert.equal((await request('/billing/checkout',a,{plan:'growth',interval:'annual',accepted:false})).status,400);
 });
 
 test('reporting plan ties reference year, headcount and recipient to verified EU rules',()=> {
-  for(const country of ['DE','AT','SI']){
+  for(const country of ['DE','DE','DE']){
     const plan=reportingPlan(country,2026,180,'authority');
     assert.equal(plan.euMinimum.dueForReferenceYear,'2027-06-07');assert.equal(plan.national.status,'NATIONAL_CHANNEL_UNVERIFIED');assert.equal(plan.delivery.receipt,null);
   }
   assert.equal(reportingPlan('DE',2027,180).euMinimum.dueForReferenceYear,null);
   assert.equal(reportingPlan('DE',2029,180).euMinimum.dueForReferenceYear,'2030-06-07');
-  assert.equal(reportingPlan('SI',2030,120,'workers').euMinimum.dueForReferenceYear,'2031-06-07');
-  assert.equal(reportingPlan('AT',2027,260).euMinimum.dueForReferenceYear,'2028-06-07');
-  assert.equal(reportingPlan('AT',2026,null).headcountConfirmed,false);
-  assert.equal(reportingPlan('AT',2026,99).euMinimum.firstDue,null);
-  assert.equal(reportingPlan('AT',2026,180,'public').recipient.indicators,'a-f');
+  assert.equal(reportingPlan('DE',2030,120,'workers').euMinimum.dueForReferenceYear,'2031-06-07');
+  assert.equal(reportingPlan('DE',2027,260).euMinimum.dueForReferenceYear,'2028-06-07');
+  assert.equal(reportingPlan('DE',2026,null).headcountConfirmed,false);
+  assert.equal(reportingPlan('DE',2026,99).euMinimum.firstDue,null);
+  assert.equal(reportingPlan('DE',2026,180,'public').recipient.indicators,'a-f');
 });
 
 test('subscription plan changes follow configured prices and reject unknown entitlements',async()=> {

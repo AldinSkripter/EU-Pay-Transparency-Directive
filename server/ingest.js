@@ -1,3 +1,5 @@
+import {invoiceAccess} from '../shared/invoice-access.js';
+import {apiEnabled} from './hr-routes.js';
 import {payImportLimits} from '../shared/pay-import-limits.js';
 import express from 'express';
 import { rateLimit, ipKeyGenerator } from 'express-rate-limit';
@@ -41,6 +43,9 @@ export function ingestPushRoutes(app, { store, control }) {
     const record = await store.findApiKey(hashApiKey(key));
     if (!record) return reject(res, 401, 'INVALID_API_KEY');
     if ((await control.read()).suspended[record.company_id]) return reject(res, 403, 'COMPANY_SUSPENDED');
+    if(!await apiEnabled(store,record.company_id))return reject(res,403,'HR_UPGRADE');
+    const order=await store.activeOrder(record.company_id);
+    if(invoiceAccess(order).paymentStatus==='PAYMENT_REQUIRED'||order?.status==='past_due')return reject(res,402,'PAYMENT_REQUIRED');
     req.apiKey = record; req.company = await store.company(record.company_id);
     next();
   };
@@ -75,6 +80,7 @@ export function integrationKeyRoutes(app, { store }) {
   const wrap = handler => async (req, res, next) => { try { await handler(req, res); } catch (error) { if (/^[A-Z_]+$/.test(error.message)) res.status(error.message.endsWith('_NOT_FOUND') ? 404 : 400).json({ error: error.message }); else next(error); } };
   app.get('/api/integrations/keys', wrap(async (req, res) => res.json({ keys: await store.listApiKeys(req.session.company.id), limit: LIMITS.keys })));
   app.post('/api/integrations/keys', wrap(async (req, res) => {
+    if(!await apiEnabled(store,req.session.company.id))return res.status(403).json({error:'HR_UPGRADE'});
     const company = req.session.company, label = req.body.label;
     if (!printable(label, 80)) throw new Error('INVALID_LABEL');
     if ((await store.listApiKeys(company.id)).filter(k => !k.revoked_at).length >= LIMITS.keys) throw new Error('API_KEY_LIMIT');
@@ -103,6 +109,7 @@ export function integrationKeyRoutes(app, { store }) {
 // A pending delivery stands in for an uploaded file in the import preview and the import itself.
 export async function resolveBatch(req, store) {
   if (req.body.batchId === undefined) return null;
+  if(!await apiEnabled(store,req.session.company.id))throw Error('HR_UPGRADE');
   const batch = typeof req.body.batchId === 'string' ? await store.ingestBatch(req.session.company.id, req.body.batchId) : null;
   if (!batch || batch.status !== 'pending') throw new Error('BATCH_NOT_FOUND');
   delete req.body.csv;

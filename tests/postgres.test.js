@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { migrateSchema } from '../server/schema.js';
 import { PostgresStore } from '../server/store.js';
 import { normalizeEmployee } from '../server/pay.js';
 import { PostgresControlStore } from '../server/control-store.js';
@@ -15,16 +15,7 @@ test('PostgreSQL migration, persistence, tenant constraints and rollback', { ski
     await store.pool.query('DELETE FROM companies WHERE id=ANY($1::uuid[])',[[companyA.id,companyB.id]]);
     await store.close();
   });
-  await store.pool.query(await readFile(new URL('../db/001_initial.sql',import.meta.url),'utf8'));
-  await store.pool.query(await readFile(new URL('../db/002_self_service.sql',import.meta.url),'utf8'));
-  await store.pool.query(await readFile(new URL('../db/003_platform_control.sql',import.meta.url),'utf8'));
-  await store.pool.query(await readFile(new URL('../db/004_google_auth.sql',import.meta.url),'utf8'));
-  await store.pool.query(await readFile(new URL('../db/005_import_batches.sql',import.meta.url),'utf8'));
-  await store.pool.query(await readFile(new URL('../db/006_payroll_ledger.sql',import.meta.url),'utf8'));
-  await store.pool.query(await readFile(new URL('../db/007_account_security.sql',import.meta.url),'utf8'));
-  await store.pool.query(await readFile(new URL('../db/008_worker_rights.sql',import.meta.url),'utf8'));
-  await store.pool.query(await readFile(new URL('../db/009_company_documents.sql',import.meta.url),'utf8'));
-  await store.pool.query(await readFile(new URL('../db/010_api_ingest.sql',import.meta.url),'utf8'));
+  await migrateSchema(store.pool);
   const user={id:randomUUID(),company_id:companyA.id,email:`${randomUUID()}@integration.invalid`,password_hash:'test-only'};
   await store.createAccount(companyA,user);
   const googleSub=`google-test-${randomUUID()}`;

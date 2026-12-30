@@ -1,3 +1,12 @@
+import {stripeBuyer} from './stripe-buyer.js';
+import {payCapacity,overCapacity} from './pay-capacity.js';
+import {invoiceAccess} from '../shared/invoice-access.js';
+import {createLedger} from './subscription-ledger.js';
+import {hrRoutes,apiEnabled} from './hr-routes.js';
+import {sampleGuard} from './demo-guard.js';
+import {archivePayReport,archiveRoutes} from './pay-report-archive.js';
+import {financeEvent} from './finance-stripe.js';
+import {consent,contractSet,recordAcceptance,receipts} from './consent.js';
 import {payImportLimits} from '../shared/pay-import-limits.js';
 import {PayUploads,payUploadRoutes} from './pay-uploads.js';
 import {companyBrandRoutes} from './company-brand.js';
@@ -22,11 +31,13 @@ import { ingestPushRoutes, integrationKeyRoutes, resolveBatch } from './ingest.j
 import { parseDelimited, suggestMapping, mapImportRecord, validateMapping, inspectImport, validateImportContext } from './importer.js';
 import { assessQuality, validateFixes, prepareRecords, normalizeMapping } from './data-quality.js';
 import { createAssistant, buildAssistantContext, AssistantError } from './ai-assistant.js';
-import { marketContext, markets } from './market.js';
+import { legalPages } from './legal-pages.js';
+import { marketContext } from './market.js';
 import { hashPassword, verifyPassword, establishSession, sessionToken, hashToken } from './auth.js';
 import { normalizeEmployee, analyze, reportingSchedule } from './pay.js';
 import { providers } from './hris.js';
 import { integrationGuides, requiredData } from './integration-guides.js';
+import {payOffice} from './pay-office.js';
 import { demoRows } from './demo.js';
 import { reportCsv, reportXml, reportPdf, reportText, reportJson, reportXlsx, reportHtml } from './reports.js';
 import { assessmentAudiences, assessmentJson, assessmentText, assessmentPdf, assessmentCsv, assessmentXlsx, assessmentXml, assessmentHtml } from './assessment.js';
@@ -39,13 +50,14 @@ import { effectivePayment } from './payment-config.js';
 import {defaultGoogle,googleForRequest} from './google-config.js';
 import {googleRoutes} from './google-auth.js';
 
-export function createApp({ store, demo = false, secret, secure = false, origins = [], billing = {}, control = new MemoryControlStore(), stripeFetch = fetch, googleFetch = fetch, mailer = new MemoryMailer(), emailTransportFactory, accountKey = randomBytes(32), requireOwnerMfa = secure, assistant = createAssistant() }) {
+export function createApp({ store, demo = false, secret, hrFetch=fetch, secure = false, origins = [], billing = {}, control = new MemoryControlStore(), stripeFetch = fetch, googleFetch = fetch, mailer = new MemoryMailer(), emailTransportFactory, accountKey = randomBytes(32), requireOwnerMfa = secure, assistant = createAssistant() }) {
   const app = express();
   const payUploads=new PayUploads({key:accountKey,demo});
   const parseInput=async req=>{const parsed=req.body.file?.uploadId?await payUploads.result(req.session.company.id,req.body.file.uploadId,req.body):await parseImportInput(req.body);if(parsed.paged&&!/^\/api\/payroll\//.test(req.path))throw Error('PAYROLL_TRANSACTION_IMPORT_REQUIRED');return parsed;};
   app.disable('x-powered-by');
   app.use(helmet({ contentSecurityPolicy: secure ? undefined : false }));
   app.use(marketContext);
+  legalPages(app, control);
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 100, standardHeaders: 'draft-8', legacyHeaders: false,skip:req=>req.method==='PUT'&&/^\/pay-imports\/[a-f0-9-]+\/chunks\/\d+$/.test(req.path) }));
   // Provider webhooks are authenticated by the signature over the raw body.
   app.post('/api/billing/webhook',express.raw({type:'application/json',limit:'1mb'}),async(req,res)=> {
@@ -56,14 +68,56 @@ export function createApp({ store, demo = false, secret, secure = false, origins
     if(!event || !event.id || !event.data?.object)return res.status(400).json({error:'INVALID_SIGNATURE'});
     if(typeof event.livemode==='boolean' && event.livemode!==currentBilling.secretKey?.startsWith('sk_live_'))return res.status(400).json({error:'STRIPE_ENVIRONMENT_MISMATCH'});
     const object=event.data?.object;
+    await ledger.enqueue(event);
+    if(await financeEvent(event,store.pool,currentBilling,stripeFetch))return res.json({received:true});
     let update;
-    if (event.type==='checkout.session.completed' && object?.payment_status==='paid' && object.mode==='subscription' && object.subscription) update={session:object.id,subscription:object.subscription,status:'active',created:event.created};
-    if (event.type==='customer.subscription.updated') {
+    if(['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed'].includes(event.type)&&object.mode==='subscription'&&object.subscription){
+      const paid=object.payment_status==='paid'&&event.type!=='checkout.session.async_payment_failed';
+      update={session:object.id,subscription:object.subscription,status:paid?'active':event.type.endsWith('failed')?'past_due':'pending',created:event.created};
+    }
+    if(['invoice.paid','invoice.finalized','invoice.voided','invoice.marked_uncollectible'].includes(event.type)){
+      const sub=object.parent?.subscription_details?.subscription||object.subscription;
+      if(typeof sub==='string'&&(event.type!=='invoice.finalized'||object.collection_method==='send_invoice')){
+        const order=await store.invoiceOrder(sub);
+        if(!order)return res.status(409).json({error:'ORDER_NOT_LINKED'});
+        const price=currentBilling.prices[order.plan+'_'+order.interval];
+        const expected=plans.find(p=>p.id===order.plan)?.[order.interval]*100;
+        const contract=await store.companyDocument(order.company_id,'bc_'+order.id);
+        const manual=!!contract?.invoice;
+        const lines=object.lines?.data;
+        if(price&&manual===(object.collection_method==='send_invoice')&&
+          !['cancelled','canceled','test_retired'].includes(order.status)&&object.currency==='eur'&&lines?.length===1
+          &&(lines[0].pricing?.price_details?.price||lines[0].price?.id)===price&&lines[0].quantity===1){
+          if(event.type==='invoice.paid'&&object.status==='paid'&&object.amount_paid===expected&&object.amount_remaining===0)
+            update={subscription:sub,status:'active',created:event.created};
+          if(manual&&event.type==='invoice.finalized'&&object.status==='open'&&object.amount_due===expected&&object.due_date&&Number(order.invoice_due||0)<object.due_date)
+            update={subscription:sub,status:'awaiting_payment',due:object.due_date,created:event.created};
+          if(manual&&['invoice.voided','invoice.marked_uncollectible'].includes(event.type)&&Number(order.invoice_due)===object.due_date)
+            update={subscription:sub,status:'past_due',created:event.created};
+        }
+      }
+    }
+    if(event.type==='customer.subscription.updated'){
       const entitlement=subscriptionPlan(object,currentBilling.prices);
-      update={subscription:object.id,status:entitlement ? object.status : 'price_unverified',created:event.created,...entitlement};
+      // Subscription state alone is not evidence that a transfer settled.
+      const current=await store.invoiceOrder(object.id);
+      if(current&&!(current.status==='awaiting_payment'&&object.status==='past_due')&&(!entitlement||object.status!=='active'))
+        update={subscription:object.id,status:entitlement?object.status:'price_unverified',created:event.created};
     }
     if (event.type==='customer.subscription.deleted') update={subscription:object.id,status:'cancelled',created:event.created};
+    if(update?.session&&update.status==='pending'&&object.client_reference_id){
+      const linked=await store.order(object.client_reference_id);
+      if(linked?.provider_subscription===object.subscription&&linked.status!=='pending')update=null;
+    }
+    if(update?.session&&update.status==='active'&&event.livemode){
+      const linked=await store.order(object.client_reference_id);
+      const plan=plans.find(p=>p.id===linked?.plan);
+      if(!plan||linked.provider_session!==object.id||object.currency!=='eur'||object.amount_total!==plan.annual*100||object.automatic_tax?.enabled!==false)
+        return res.status(409).json({error:'CHECKOUT_REVIEW'});
+    }
     if (update && !await store.applyBillingEvent(event.id,update)) return res.status(409).json({error:'ORDER_NOT_LINKED'});
+    if(update?.session&&update.status==='active'&&event.livemode&&typeof object.invoice==='string')
+      await ledger.enqueue({livemode:true,type:'invoice.paid',data:{object:{id:object.invoice,subscription:update.subscription}}});
     await control.mutate(s=>{s.lastWebhook={at:new Date().toISOString(),eventId:event.id,type:event.type};});
     res.json({received:true});
   });
@@ -80,29 +134,30 @@ export function createApp({ store, demo = false, secret, secure = false, origins
     next();
   });
   app.use(['/api/import','/api/payroll','/api/national-report'],express.json({limit:payImportLimits.jsonBytes}));
+  app.use(['/api/finance/receipt-import','/api/finance/receipt-scan','/api/finance/expenses/:id/attachments'],express.json({limit:'14mb'}));
   app.use(express.json({ limit: '6mb' }));
   app.use('/api', (req, res, next) => {
     if (req.method === 'POST' && (!req.body || typeof req.body !== 'object' || Array.isArray(req.body))) return res.status(400).json({ error: 'INVALID_JSON' });
     next();
   });
-  app.get('/api/context', async (req, res) => res.json({ market: req.marketContext, demo, googleEnabled:!!googleForRequest((await control.read()).google||defaultGoogle(),req,secure), reportStatus: 'draft', supportedMarkets: Object.values(markets) }));
+  app.get('/api/context', async (req, res) => res.json({ market: req.marketContext, demo, googleEnabled:!!googleForRequest((await control.read()).google||defaultGoogle(),req,secure), reportStatus: 'draft', supportedMarkets: [req.marketContext] }));
   app.get('/api/health', (req, res) => res.json({ status: 'ok', mode: demo ? 'demo' : 'database' }));
   app.get('/api/regulatory', (req,res)=>res.json(regulatory));
   const authLimit = rateLimit({ windowMs: 15 * 60_000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false });
   const emailPlatform=createEmailPlatform({control,fallback:mailer,demo,transportFactory:emailTransportFactory});
   const account = createAccountService({ store, mailer, accountKey, emailPlatform });
-  googleRoutes(app,{store,control,secure,authLimit,googleFetch,onNewAccount:(user,origin)=>account.sendEvent(user,'welcome',origin)});
+  googleRoutes(app,{demo,store,control,secure,authLimit,googleFetch,onNewAccount:(user,origin)=>account.sendEvent(user,'welcome',origin)});
   account.publicRoutes(app, authLimit);
+  app.get('/api/contracts/:country',async(req,res)=>res.set('Cache-Control','no-store').json(req.params.country==='DE'?contractSet(await control.read(),'DE',demo)||{}:{}));
   app.post('/api/auth/register', authLimit, async (req, res) => {
     const { email, password, companyName } = req.body;
     if (typeof email !== 'string' || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || typeof password !== 'string' || password.length < 12 || password.length > 128 || typeof companyName !== 'string' || !companyName.trim() || companyName.length > 255) return res.status(400).json({ error: 'INVALID_REGISTRATION' });
-    // The reporting jurisdiction is chosen explicitly. The domain only picks the display language,
-    // so a Slovenian company on equitensa.de still gets Slovenian rules and reports.
     const country = req.body.country;
-    if (!markets[country]) return res.status(400).json({error:'INVALID_COUNTRY'});
+    if (country!=='DE') return res.status(400).json({error:'INVALID_COUNTRY'});
     const company = { id: randomUUID(), name: companyName.trim(), country };
     const user = { id: randomUUID(), company_id: company.id, email: email.trim().toLowerCase(), password_hash: await hashPassword(password), role: 'hr_manager', email_verified_at: null };
-    await store.createAccount(company, user);
+    const receipt=await consent(req,res,control,demo,company,user,'register');if(!receipt)return;
+    await store.createAccount(company,user,receipt);
     await account.sendToken(user, 'verify', country, req.get('origin'));
     await establishSession(store, res, user.id, secure);
     res.status(201).json({ company });
@@ -123,15 +178,17 @@ export function createApp({ store, demo = false, secret, secure = false, origins
   app.post('/api/demo', authLimit, async (req, res) => {
     if (!demo) return res.status(404).json({ error: 'NOT_FOUND' });
     const country = req.body.country || req.marketContext.country;
-    if (!markets[country]) return res.status(400).json({ error: 'INVALID_COUNTRY' });
-    const company = { id: randomUUID(), name: 'Acme Europe', country };
+    if (country!=='DE') return res.status(400).json({ error: 'INVALID_COUNTRY' });
+    const company = { id: randomUUID(), name: 'Acme Europe', country, demoOnly:true };
     const user = { id: randomUUID(), company_id: company.id, email: `${randomUUID()}@demo.invalid`, role: 'hr_manager', password_hash: '', email_verified_at: new Date() };
     await store.createAccount(company, user);
     await store.saveSnapshot(company.id, 2026, demoRows(company.id, secret), 'synthetic-demo');
     const oldToken = sessionToken(req); if (oldToken) await store.deleteSession(hashToken(oldToken));
     await establishSession(store, res, user.id, secure); res.json({ company });
   });
-  adminRoutes(app,{control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa:requireOwnerMfa});
+  const ledger=createLedger({store,control,accountKey,mail:emailPlatform,stripeFetch,billing:()=>effectivePayment(control,billing,demo)});
+  app.locals.subscriptionWorker=ledger.run;
+  adminRoutes(app,{ledger,control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa:requireOwnerMfa});
   app.use('/api', async (req, res, next) => {
     const token = sessionToken(req);
     const session = token ? await store.session(hashToken(token)) : null;
@@ -151,6 +208,16 @@ export function createApp({ store, demo = false, secret, secure = false, origins
     if (!req.session.user.email_verified_at && !unverifiedPaths.includes(req.path)) return res.status(403).json({ error: 'EMAIL_NOT_VERIFIED' });
     next();
   });
+  payOffice(app,{store,control,demo,yearValue});
+  app.use('/api',sampleGuard);
+  app.use('/api',async(req,res,next)=>{
+    if(/^\/(me|auth|billing|subscription-invoices|finance|account|brand|legal)(\/|$)/i.test(req.path))return next();
+    const order=await store.activeOrder(req.session.company.id);
+    if(/^\/integrations\/direct\/[^/]+\/delete$/.test(req.path))return next();
+    if(invoiceAccess(order).paymentStatus==='PAYMENT_REQUIRED'||order?.status==='past_due')
+      return res.status(402).json({error:'PAYMENT_REQUIRED'});
+    next();
+  });
   account.sessionRoutes(app, authLimit);
   payUploadRoutes(app,payUploads);
   companyBrandRoutes(app,store);
@@ -159,8 +226,34 @@ export function createApp({ store, demo = false, secret, secure = false, origins
     res.clearCookie('equitensa_session', { path: '/', httpOnly: true, sameSite: 'strict', secure }); res.json({ ok: true });
   });
   app.get('/api/me', async (req, res) => res.json({ company: req.session.company, user: { email: req.session.user.email, role: req.session.user.role, emailVerified: !!req.session.user.email_verified_at, mfaEnabled: !!req.session.user.mfa_enabled }, demo,mailDeliveryMode:await emailPlatform.mode(),verificationDelivery:!req.session.user.email_verified_at?await emailPlatform.verificationStatus(req.session.user.id):null }));
+  app.get('/api/contract-profile',async(req,res)=>{
+    const {company,user}=req.session;
+    if(req.delegated)return res.sendStatus(403);
+    const latest=(await receipts(store,company.id)).find(v=>v.user===user.id);
+    res.json({client:latest?.client||{},name:company.name,email:user.email});
+  });
+  app.post(['/api/billing/checkout','/api/finance/demo-subscription','/api/finance/checkout'],async(req,res,next)=>{
+    if(req.session.company.country!=='DE'||[req.body.country,req.body.invoice?.country,req.body.buyer?.country].some(c=>c!==undefined&&c!=='DE'))
+      return res.status(403).json({error:'MARKET_DISABLED'});
+    if(req.delegated||req.body.accepted!==true)return res.status(400).json({error:'INVALID_ORDER'});
+    if(!demo&&req.path.endsWith('/checkout')){
+      const config=await effectivePayment(control,billing,demo,req);
+      if(config.secretKey?.startsWith('sk_live_')&&!await ledger.ready(req.session.company.country))return res.status(503).json({error:'INVOICING_UNAVAILABLE'});
+    }
+    const receipt=await consent(req,res,control,demo,req.session.company,req.session.user,req.path);
+    if(!receipt)return;
+    if(!demo&&req.path.endsWith('/checkout')){
+      const config=await effectivePayment(control,billing,demo,req);
+      if(config.secretKey?.startsWith('sk_live_')){
+        try{req.stripeBuyer=await stripeBuyer(req,config.secretKey,stripeFetch)}
+        catch(e){return res.status(400).json({error:['INVALID_VAT','INVALID_COMPANY_DETAILS'].includes(e.message)?e.message:'BUYER_UNAVAILABLE'})}
+      }
+    }
+    await recordAcceptance(store.pool||store,receipt);next();
+  });
+  ledger.customer(app);
   billingRoutes(app,{store,demo,billing,getBilling:req=>effectivePayment(control,billing,demo,req),stripeFetch});
-  financeRoutes(app,{store,demo,accountKey,control});
+  financeRoutes(app,{store,demo,accountKey,control,secure,getBilling:req=>effectivePayment(control,billing,demo,req),stripeFetch});
   function yearValue(value) {
     const year = Number(value ?? 2026);
     if (!Number.isInteger(year) || year < 2000 || year > 2100) throw new Error('INVALID_YEAR');
@@ -168,10 +261,17 @@ export function createApp({ store, demo = false, secret, secure = false, origins
   }
   app.get('/api/analysis', async (req, res) => {
     const year = yearValue(req.query.year), snapshot = await store.latestSnapshot(req.session.company.id, year);
+    if(snapshot){
+      const {limit}=await payCapacity(store,req.session.company.id);
+      if(snapshot.rows.length>limit)return res.status(402).json({error:'PLAN_EMPLOYEE_LIMIT',limit});
+    }
     const analysis = analyze(snapshot?.rows || []);
     res.json({ company: req.session.company, year, snapshot: snapshot ? { id: snapshot.id, source: snapshot.source, created_at: snapshot.created_at } : null, analysis, schedule: reportingSchedule(analysis.count), scheduleBasis: 'EU_DIRECTIVE_MINIMUM_NATIONAL_RULES_UNVERIFIED' });
   });
-  app.get('/api/integrations', (req, res) => res.json({ providers, csv: { status: 'available' }, guides: integrationGuides, requiredData, push: { status: 'available', endpoint: '/api/ingest/v1/employees', maxRecords: 10000, maxBytes: payImportLimits.fileBytes } }));
+  app.get('/api/integrations', async (req, res) => {
+    const enabled=!req.delegated&&await apiEnabled(store,req.session.company.id);
+    res.json({ providers:providers.map(p=>({...p,locked:p.status==='direct'&&!enabled})), apiEnabled:enabled, csv: { status: 'available' }, guides: integrationGuides, requiredData, push: { status: enabled?'available':'locked', endpoint: '/api/ingest/v1/employees', maxRecords: 10000, maxBytes: payImportLimits.fileBytes } });
+  });
   app.get('/api/employer-context', async (req,res) => {
     const snapshot = await store.latestSnapshot(req.session.company.id,yearValue(req.query.year));
     const rows = snapshot?.rows || [];
@@ -189,6 +289,7 @@ export function createApp({ store, demo = false, secret, secure = false, origins
     res.json(reportingPlan(req.session.company.country,year,snapshot && workflow.snapshotId===snapshot.id ? workflow.profile?.headcount : null,audience));
   });
   app.post('/api/workflow',async(req,res)=> {
+    if(req.body.workflow?.jobEvaluation?.mode==='scored' && (await store.activeOrder(req.session.company.id))?.plan==='starter')return res.status(402).json({error:'PREPARE_REQUIRED'});
     const year=yearValue(req.body.year),snapshot=await store.latestSnapshot(req.session.company.id,year);
     let workflow;
     try { workflow=validateWorkflow(req.body.workflow,snapshot,await store.getWorkflow(req.session.company.id,year)); } catch(e) { return res.status(409).json({error:e.message}); }
@@ -223,8 +324,7 @@ export function createApp({ store, demo = false, secret, secure = false, origins
       }catch(error){if(errors.length<25)errors.push({row:prepared.rows[index],error:error.message});}
     });
     if(errors.length)return res.status(422).json({error:'IMPORT_VALIDATION_FAILED',errors});
-    const order=await store.activeOrder(req.session.company.id),plan=plans.find(p=>p.id===order?.plan);
-    const limit=plan && ['active','sandbox_active'].includes(order.status)?plan.limit:250;
+    const {limit}=await payCapacity(store,req.session.company.id);
     if(rows.length>limit)return res.status(422).json({error:'PLAN_EMPLOYEE_LIMIT',limit});
     const mapping=Object.fromEntries(['internal_id','gender','job_title','worker_category','job_category_kv','base_annual','bonuses_annual','paid_hours_annual','hours_per_week'].map(field=>[field,req.body.mapping?req.body.mapping[field]||'':parsed.headers.includes(field)?field:'']));
     const profile={mapping,decimalSeparator:req.body.decimalSeparator??'.',encoding:parsed.encoding||null,confirmed:true};
@@ -275,13 +375,16 @@ export function createApp({ store, demo = false, secret, secure = false, origins
   payrollRoutes(app,{store,secret,yearValue,parseInput,inputPages:async function*(req,parsed){if(req.body.file?.uploadId){yield* payUploads.pages(req.session.company.id,req.body.file.uploadId,req.body);}else {for(let i=0;i<parsed.rows.length;i+=1000)yield parsed.rows.slice(i,i+1000);}}});
   workerRightsRoutes(app,{store,secret,yearValue});
   payCriteriaRoutes(app,{store,yearValue});
-  nationalReportRoutes(app,{store,secret,yearValue});
+  nationalReportRoutes(app,{store,secret,yearValue,accountKey});
   evidenceRoutes(app,{store,yearValue});
   employerControlRoutes(app,{store,yearValue});
   lifecycleRoutes(app,{store,yearValue,demo});
+  hrRoutes(app,{store,accountKey,hrFetch,parseInput});
   integrationKeyRoutes(app,{store});
+  archiveRoutes(app,store,accountKey);
   app.get('/api/reports/:format', async (req, res) => {
     const format = req.params.format;
+    if(req.session.company.demoOnly && format!=='pdf')return res.status(403).json({error:'DEMO_SAMPLE_ONLY'});
     if (!['csv','xml','pdf','txt','xlsx','json','html'].includes(format)) return res.status(400).json({ error: 'INVALID_FORMAT' });
     const year = yearValue(req.query.year), company = req.session.company;
     const storedSnapshot = await store.latestSnapshot(company.id, year);
@@ -295,15 +398,14 @@ export function createApp({ store, demo = false, secret, secure = false, origins
     if (type==='assessment' && !assessmentAudiences.includes(audience)) return res.status(400).json({error:'INVALID_AUDIENCE'});
     // Art. 9(9) and Art. 29(3)(c): the previous four years stay available (not in the public summary).
     snapshot.history=[];
-    if (audience!=='public') for (let back=1;back<=4 && year-back>=2000;back++) {const previous=await store.latestSnapshot(company.id,year-back);if(previous)snapshot.history.push({year:year-back,rows:previous.rows});}
+    if (audience!=='public') for (let back=1;back<=4 && year-back>=2000;back++) {const previous=await store.latestSnapshot(company.id,year-back);if(previous)snapshot.history.push({id:previous.id,year:year-back,rows:previous.rows});}
     snapshot.workflow=await store.getWorkflow(company.id,year);
     if (snapshot.workflow.snapshotId !== snapshot.id) snapshot.workflow={};
+    const {paid,limit}=await payCapacity(store,company.id);
+    if(req.query.prepared==='true'&&!paid)return res.status(402).json({error:'SUBSCRIPTION_REQUIRED'});
+    if(overCapacity(limit,snapshot,snapshot.workflow)||snapshot.history.some(previous=>overCapacity(limit,previous)))
+      return res.status(402).json({error:'PLAN_EMPLOYEE_LIMIT',limit});
     if (req.query.prepared === 'true') {
-      const order=await store.activeOrder(company.id);
-      if (!order || !['active','sandbox_active'].includes(order.status)) return res.status(402).json({error:'SUBSCRIPTION_REQUIRED'});
-      const plan=plans.find(p=>p.id===order.plan);
-      const employeeLimit=(await store.companyDocument(company.id,`bc_${order.id}`))?.employeeLimit ?? ({prepare:250,growth:1000,scale:2500}[order.plan] || plan?.limit);
-      if (!plan || snapshot.rows.length>employeeLimit) return res.status(402).json({error:'PLAN_EMPLOYEE_LIMIT',limit:employeeLimit || 0});
       const checks = readiness(snapshot.workflow,analyze(snapshot.rows),snapshot);
       if (!checks.ready) return res.status(409).json({error:'REPORT_INCOMPLETE',missing:checks.missing});
       if (type === 'assessment' && !checks.assessment.ready) return res.status(409).json({error:'ASSESSMENT_INCOMPLETE',missing:checks.assessment.missing});
@@ -316,11 +418,17 @@ export function createApp({ store, demo = false, secret, secure = false, origins
     const mime = { xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',json:'application/json',csv: 'text/csv', xml: 'application/xml', pdf: 'application/pdf', txt: 'text/plain', html: 'text/html; charset=utf-8' };
     const writers = type==='assessment' ? {xlsx:assessmentXlsx,json:assessmentJson,pdf:assessmentPdf,csv:assessmentCsv,xml:assessmentXml,txt:assessmentText,html:assessmentHtml} : {xlsx:reportXlsx,json:reportJson,pdf:reportPdf,csv:reportCsv,xml:reportXml,txt:reportText,html:reportHtml};
     const output = await writers[format](company,snapshot);
-    await store.audit(company.id, snapshot.prepared?'prepared_report_exported':'draft_exported', { format, audience, type, snapshot_id: snapshot.id, rules_version:regulatory.version, workflow:snapshot.workflow, user_id:req.session.user.id });
+    const filename=`attachment; filename="equitensa-${company.country}-${year}-${audience}${type==='assessment'?'-assessment':''}-${snapshot.prepared?'prepared':'draft'}.${format}"`;
+    const entry=await archivePayReport(store,accountKey,{company,user:req.session.user,snapshot,output,format,type,mime:mime[format],filename});
+    await store.audit(company.id,snapshot.prepared?'prepared_report_exported':'draft_exported',{
+      format,audience,type,snapshot_id:snapshot.id,rules_version:regulatory.version,user_id:req.session.user.id,
+      report_id:entry.id,methodology_version:entry.methodology_version,created_at:entry.created_at,sha256:entry.sha256
+    });
+    res.set({'X-Report-Methodology':entry.methodology_version,'X-Report-Id':entry.id,'X-Report-SHA256':entry.sha256});
     res.setHeader('X-Report-Status', snapshot.prepared?'PREPARED_INTERNAL_UNVERIFIED':'DRAFT_UNVERIFIED');
     res.setHeader('X-Report-Rules',regulatory.version);
     res.setHeader('X-Report-Recipient',audience);
-    res.setHeader('Content-Disposition', `attachment; filename="equitensa-${company.country}-${year}-${audience}${type==='assessment'?'-assessment':''}-${snapshot.prepared?'prepared':'draft'}.${format}"`);
+    res.setHeader('Content-Disposition', filename);
     res.type(mime[format]).send(output);
   });
   app.use('/api', (req, res) => res.status(404).json({ error: 'NOT_FOUND' }));

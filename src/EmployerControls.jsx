@@ -1,3 +1,4 @@
+import {payFetch} from './pay-scope';
 import React,{useEffect,useState} from 'react';
 import { employerControls, directiveArticles } from '../shared/employer-controls.js';
 import { api,Button,Field,TextField,Notice,download,errorText } from './ui';
@@ -9,7 +10,7 @@ export default function EmployerControls({L,year,country,onDeleted}) {
   const edit=(id,patch)=>{setDocument(current=>({...current,records:{...current.records,[id]:{...current.records?.[id],...patch}}}));setDirty(true);setSaved(false);};
   const perform=async fn=>{setBusy(true);setError(null);try{await fn();}catch(e){setError(e);}finally{setBusy(false);}};
   const save=async()=>{const result=await api('/employer-controls',{year,document:{...document,snapshotId:data.snapshotId}});setDocument(result.document);setData(current=>({...current,state:result.state}));setDirty(false);setSaved(true);};
-  const get=async format=>{if(dirty)await save();const response=await fetch(`/api/employer-controls/${format}?year=${year}`);if(!response.ok)throw new Error((await response.json()).error);download(await response.arrayBuffer(),`equitensa-employer-evidence-${year}.${format}`,response.headers.get('content-type'));};
+  const get=async format=>{if(dirty)await save();const response=await payFetch(`/api/employer-controls/${format}?year=${year}`);if(!response.ok)throw new Error((await response.json()).error);download(await response.arrayBuffer(),`equitensa-employer-evidence-${year}.${format}`,response.headers.get('content-type'));};
   const status=value=>({open:L('Offen','Odprto'),recorded:L('Nachweis erfasst – nicht unabhängig geprüft','Dokazilo vneseno – ni neodvisno preverjeno'),not_applicable:L('Nicht anwendbar (mit Begründung)','Se ne uporablja (z utemeljitvijo)')})[value];
   return <>
     <Notice>{L('Der Bericht berechnet Entgeltkennzahlen. Weitere Arbeitgeberpflichten benötigen tatsächliche Umsetzung und Belege. Erfassen Sie Verantwortliche, Prüfdatum, Referenzen und offene Maßnahmen. „Erfasst“ ist keine Bestätigung der Gesetzeskonformität. Keine individuellen Gehälter, Personalnummern oder vertraulichen Beschwerden in Freitext aufnehmen.', 'Poročilo izračuna kazalnike plač. Druge obveznosti delodajalca zahtevajo dejansko izvedbo in dokazila. Vnesite odgovorne osebe, datum pregleda, reference in odprte ukrepe. »Vneseno« ne potrjuje pravne skladnosti. V prosti tekst ne vnašajte posameznih plač, šifer zaposlenih ali zaupnih pritožb.')}</Notice>

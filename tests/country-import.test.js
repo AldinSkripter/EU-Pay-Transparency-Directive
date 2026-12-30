@@ -1,7 +1,8 @@
+import {tenantSession} from './tenant-session.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { verifyAll } from './helpers.js';
 
@@ -15,9 +16,8 @@ test('DE AT SI imports retain tenant jurisdiction, normalize localized data and 
   const request=(path,cookie,body)=>fetch(origin+'/api'+path,{method:body===undefined?'GET':'POST',headers:{Origin:browserOrigin,...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
   const cookies={};
   for(const country of ['DE','AT','SI']){
-    const registered=await request('/auth/register',null,{email:`${country}@example.com`,password:'correct-horse-123',companyName:`Company ${country}`,country});
-    assert.equal(registered.status,201);verifyAll(store);
-    cookies[country]=registered.headers.get('set-cookie').split(';')[0];
+    const tenant=await tenantSession(store,country);
+    cookies[country]=tenant.cookie;
     const headers=country==='SI'?'Šifra zaposlenega;Spol;Delovno mesto;Enakovredna kategorija;Letna osnovna bruto plača;Letne plačane ure;Tedenske ure':'Personalnummer;Geschlecht;Tätigkeit;Vergleichsgruppe;Jahresgrundbezug;Bezahlte Jahresstunden;Wochenstunden';
     const csv=`${headers};reporting_country;currency;reporting_year\n001;${country==='SI'?'Ž':'weiblich'};Engineer;Engineering;60000,50;2080;38,5;${country};EUR;2026`;
     const preview=await (await request('/import/preview',cookies[country],{csv,year:2026})).json();

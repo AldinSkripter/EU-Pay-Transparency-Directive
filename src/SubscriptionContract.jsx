@@ -10,7 +10,7 @@ export default function SubscriptionContract({ L, order }) {
   return <section className="panel">
     <h3>{L('Vertrag & Kündigung','Pogodba in odpoved')}</h3>
     <p>{L('Mindestlaufzeit: 12 Monate ab Beginn der bezahlten Laufzeit.','Najmanjše trajanje: 12 mesecev od začetka plačanega obdobja.')}</p>
-    <p>{L('Vereinbarter Preis netto','Dogovorjena cena brez DDV')}: €{c.netCharge.toLocaleString('de-DE')} / {c.interval==='monthly'?L('Monat','mesec'):L('Jahr','leto')} · {L('Mindestgesamtpreis','Najmanjša skupna cena')}: €{c.minimumNetTotal.toLocaleString('de-DE')}</p>
+    <p>{L('Vereinbarter Preis','Dogovorjena cena')}: €{c.netCharge.toLocaleString('de-DE')} / {c.interval==='monthly'?L('Monat','mesec'):L('Jahr','leto')} · {L('Mindestgesamtpreis','Najmanjša skupna cena')}: €{c.minimumNetTotal.toLocaleString('de-DE')}</p>
     <p>{L('Reguläre Kündigung zum Ende der Mindestlaufzeit, danach zum Ende des jeweiligen Abrechnungszeitraums. Gesetzliche Sonderkündigungsrechte bleiben unberührt.','Redna odpoved ob koncu najmanjšega trajanja, nato ob koncu obračunskega obdobja. Zakonske pravice do izredne odpovedi ostanejo nespremenjene.')}</p>
     {error&&<Notice tone="error">{errorText(error,L)}</Notice>}
     {c.cancelAt||preview?.scheduled ? <Notice tone="success">{L('Kündigung vorgemerkt zum','Odpoved je načrtovana za')} {date(c.cancelAt||preview.cancelAt)}. {L('Bis dahin läuft die vereinbarte Abrechnung weiter.','Do takrat se dogovorjeno obračunavanje nadaljuje.')}</Notice> : <>

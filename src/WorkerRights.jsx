@@ -1,3 +1,4 @@
+import {payFetch} from './pay-scope';
 import React,{useEffect,useState} from 'react';
 import {Download,ArrowRight,CalendarClock,FileText} from 'lucide-react';
 import {api,Button,Field,TextField,Notice,Tag,errorText,download} from './ui';
@@ -5,7 +6,7 @@ import {api,Button,Field,TextField,Notice,Tag,errorText,download} from './ui';
 const today=()=>new Date().toISOString().slice(0,10);
 const toneOf={overdue:'amber',due_soon:'amber',open:'',answered:'mint'};
 
-export default function WorkerRights({L,me,year}) {
+export default function WorkerRights({L,me,year,starter}) {
   const lang=L('de','sl'),locale=lang==='sl'?'sl-SI':'de-DE';
   const date=iso=>iso?new Date(`${iso}T00:00:00Z`).toLocaleDateString(locale,{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}):'—';
   const money=n=>n===null||n===undefined?'—':n.toLocaleString(locale,{style:'currency',currency:'EUR'});
@@ -16,7 +17,7 @@ export default function WorkerRights({L,me,year}) {
   useEffect(()=>{load();},[]);
   const run=async fn=>{setBusy(true);setError(null);setMessage('');try{await fn();}catch(e){setError(e);}finally{setBusy(false);}};
   const form=handler=>e=>{e.preventDefault();const target=e.currentTarget,body=Object.fromEntries(new FormData(target));run(async()=>{await handler(body);target.reset?.();});};
-  const fetchFile=async(path,body,name,type)=>{const response=await fetch(`/api${path}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!response.ok){const e=await response.json();throw Object.assign(new Error(e.error),e);}download(await response.arrayBuffer(),name,type);};
+  const fetchFile=async(path,body,name,type)=>{const response=await payFetch(`/api${path}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});if(!response.ok){const e=await response.json();throw Object.assign(new Error(e.error),e);}download(await response.arrayBuffer(),name,type);};
   const channels={worker:L('Beschäftigte/r','Zaposleni'),representative:L('Arbeitnehmervertretung','Predstavniki delavcev'),equality_body:L('Gleichbehandlungsstelle','Organ za enakost'),labour_inspectorate:L('Arbeitsaufsicht','Inšpektorat za delo')};
   const kinds={information:L('Auskunft über Entgelt (Art. 7 Abs. 1)','Informacija o plači (člen 7(1))'),clarification:L('Zusätzliche Klarstellung (Art. 7 Abs. 2, Art. 9 Abs. 10)','Dodatna pojasnila (člen 7(2), člen 9(10))')};
   const states={overdue:L('Überfällig','Zamujeno'),due_soon:L('Bald fällig','Kmalu zapade'),open:L('Offen','Odprto'),answered:L('Beantwortet','Odgovorjeno')};
@@ -47,10 +48,10 @@ export default function WorkerRights({L,me,year}) {
 
     <section className="panel"><div className="panel-title"><h3>{L('Anfragen und Fristen','Zahteve in roki')}</h3><Tag>{s.total}</Tag></div>
       {!data.requests.length?<p className="muted">{L('Noch keine Anfragen.','Zahtev še ni.')}</p>:<div className="table-scroll"><table><thead><tr><th>{L('Anfragende','Prosilec')}</th><th>{L('Eingang','Prejeto')}</th><th>{L('Frist','Rok')}</th><th>{L('Status','Status')}</th><th/></tr></thead><tbody>{data.requests.map(r=><React.Fragment key={r.id}><tr>
-        <td><strong>{r.requester_label}</strong><small>{channels[r.channel]} · {kinds[r.kind||'information']}</small></td><td>{date(r.received_on)}</td><td>{date(r.due_on)}{r.daysLeft!==null&&<small>{r.daysLeft<0?L(`${-r.daysLeft} Tage überfällig`,`${-r.daysLeft} dni zamude`):L(`noch ${r.daysLeft} Tage`,`še ${r.daysLeft} dni`)}</small>}</td>
+        <td><strong>{r.requester_label}</strong><small>{channels[r.channel]} · {kinds[r.kind||'information']}</small></td><td>{date(r.received_on)}</td><td>{date(r.due_on)}{r.daysLeft!==null&&<small>{r.daysLeft<0?L(`${-r.daysLeft} Tage überfällig`,`${-r.daysLeft} dni zamude`,`${-r.daysLeft} days overdue`):L(`noch ${r.daysLeft} Tage`,`še ${r.daysLeft} dni`,`${r.daysLeft} days left`)}</small>}</td>
         <td><Tag tone={toneOf[r.state]}>{states[r.state]}</Tag></td>
-        <td>{r.status==='open'&&<Button secondary onClick={()=>{setOpen(open===r.id?null:r.id);setPreview(null);}}>{L('Beantworten','Odgovori')}</Button>}</td></tr>
-        {open===r.id&&<tr><td colSpan={5}><div className="answer-box">
+        <td>{r.status==='open'&&starter&&<small>{L('Antworten ab Prepare','','Replies from Prepare')}</small>}{r.status==='open'&&!starter&&<Button secondary onClick={()=>{setOpen(open===r.id?null:r.id);setPreview(null);}}>{L('Beantworten','Odgovori')}</Button>}</td></tr>
+        {!starter&&open===r.id&&<tr><td colSpan={5}><div className="answer-box">
           <p>{L('Interne Personalnummer der anfragenden Person aus Ihrem Entgeltdatenstand. Sie wird nicht gespeichert.','Interna šifra zaposlenega iz vašega podatkovnega posnetka. Ne shrani se.')}</p>
           <form onSubmit={form(async body=>{setPreview(null);setPreview({id:r.id,internalId:body.internalId,...(await api(`/requests/${r.id}/answer`,{year,internalId:body.internalId,format:'json'}))});})}>
             <div className="form-grid"><Field label={L('Personalnummer','Šifra zaposlenega')} name="internalId" required maxLength={255} autoComplete="off"/><Field label={L('Datenstand (Jahr)','Podatkovni posnetek (leto)')} value={year} readOnly/></div>

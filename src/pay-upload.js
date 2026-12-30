@@ -1,8 +1,9 @@
+import {payFetch} from './pay-scope';
 import {payImportLimits as limits} from '../shared/pay-import-limits';
 const announce=job=>window.dispatchEvent(new CustomEvent('equitensa-pay-upload',{detail:job}));
-async function request(path,options){const r=await fetch('/api/pay-imports'+path,options);const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error),data);announce(data.job);return data.job;}
+async function request(path,options){const r=await payFetch('/api/pay-imports'+path,options);const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error),data);announce(data.job);return data.job;}
 const post=(path,body)=>request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-export async function cancelPayUpload(id){const r=await fetch('/api/pay-imports/'+id,{method:'DELETE'});if(!r.ok)throw Error('IMPORT_CANCEL_FAILED');announce(null);}
+export async function cancelPayUpload(id){const r=await payFetch('/api/pay-imports/'+id,{method:'DELETE'});if(!r.ok)throw Error('IMPORT_CANCEL_FAILED');announce(null);}
 export async function uploadPayFile(file){
  if(file.size>limits.uploadBytes)throw Error('IMPORT_UPLOAD_SIZE');
  const storageKey='eq-pay-upload:'+JSON.stringify([file.name,file.size,file.lastModified]);let job;

@@ -12,7 +12,7 @@ export default function FinancePlanCountry({country,L}) {
   SI:L('UJP: e-SLOG 2.0, UBL 2.1 und CEFACT 100 für Rechnungen an öffentliche Einrichtungen.','UJP: e-SLOG 2.0, UBL 2.1 in CEFACT 100 za račune proračunskim uporabnikom.'),
  };
  return <div className="fs-country-included">
-  <span className="fs-country-included-label"><FileCheck2 size={16}/>{country} · {j.name}</span>
+  <span className="fs-country-included-label"><FileCheck2 size={16}/>{country} · {L(j.name,'')}</span>
   <small className="fs-official-formats">{official[country]}<span>{L('Quellenstand: 15.11.2026','Viri preverjeni: 15. 11. 2026')}</span></small>
   <strong>{L('E-Rechnungen im Paket','E-računi v paketu')}</strong>
   <ul>{formats.map(format=><li key={format}><Check size={14}/>{format}</li>)}</ul>

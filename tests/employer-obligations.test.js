@@ -1,3 +1,4 @@
+import {tenantSession} from './tenant-session.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -7,7 +8,7 @@ import { validateWorkflow,readiness } from '../server/workflow.js';
 import { assessmentCsv,assessmentXml,assessmentXlsx,assessmentDocument } from '../server/assessment.js';
 import { employerControls,directiveArticles } from '../shared/employer-controls.js';
 import { validateControls,controlState,controlsDocument } from '../server/employer-controls.js';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { referenceSnapshot } from './fixtures/eu-report-reference.js';
 import { completedRemediation,documentedEvaluation,verifyAll } from './helpers.js';
@@ -77,8 +78,8 @@ test('DE/AT/SI employer evidence: tenant isolation, internal annex, all exports 
   assert.equal((await call('/employer-controls')).status,401);
   let previousCookie;
   for(const country of ['DE','AT','SI']){
-    const registered=await call('/auth/register',null,{email:`${country}@example.test`,password:'correct-horse-123',companyName:`Test ${country}`,country});verifyAll(store);
-    const cookie=registered.headers.get('set-cookie').split(';')[0],company=[...store.companies.values()].find(c=>c.country===country);
+    const tenant=await tenantSession(store,country);
+    const cookie=tenant.cookie,company=[...store.companies.values()].find(c=>c.country===country);
     const snapshot=await store.saveSnapshot(company.id,2026,referenceSnapshot().rows,'synthetic');
     const doc={snapshotId:snapshot.id,records:{privacy:{status:'recorded',owner:'DPO',reviewedOn:'2026-01-01',evidence:`PRIVATE_${country}_EVIDENCE`}}};
     assert.equal((await call('/employer-controls',cookie,{year:2026,document:doc})).status,200);

@@ -1,7 +1,8 @@
+import {tenantSession} from './tenant-session.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { addMonths, dueOn, requestState, summarize, validDate } from '../server/worker-rights.js';
 import { verifyAll } from './helpers.js';
@@ -38,9 +39,8 @@ async function boot(t) {
   const base = `http://127.0.0.1:${server.address().port}/api`;
   const request = (path, cookie, body) => fetch(base + path, { method: body === undefined ? 'GET' : 'POST', headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const company = async (country, email) => {
-    const registered = await request('/auth/register', null, { email, password, companyName: `Firma ${country}`, country });
-    verifyAll(store);
-    return registered.headers.get('set-cookie').split(';')[0];
+    const tenant=await tenantSession(store,country,email);
+    return tenant.cookie;
   };
   const importData = async (cookie, rows) => {
     const csv = ['internal_id,gender,job_title,worker_category,base_annual,bonuses_annual,paid_hours_annual,hours_per_week', ...rows.map(r => r.join(','))].join('\n');
@@ -138,7 +138,7 @@ test('Art. 7(3) annual notice: record it once a year and generate the text in th
 
 test('unverified accounts cannot use the request tools', async t => {
   const { request } = await boot(t);
-  const registered = await request('/auth/register', null, { email: 'x@example.test', password, companyName: 'X', country: 'DE' });
+  const registered = await request('/auth/register', null, { email: 'x@example.test', password, ...acceptance('DE',false),companyName: 'X', country: 'DE' });
   const cookie = registered.headers.get('set-cookie').split(';')[0];
   assert.equal((await request('/requests', cookie)).status, 403);
 });

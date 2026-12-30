@@ -1,3 +1,4 @@
+import {watermark,PAY_MARK} from './demo-guard.js';
 import PDFDocument from 'pdfkit';
 import { existsSync } from 'node:fs';
 
@@ -20,14 +21,14 @@ export function renderText(doc) {
 const firstExisting = paths => paths.find(path => path && existsSync(path));
 const colors = { brand: '#6951db', ink: '#292332', muted: '#867393', body: '#51465c', panel: '#f3eef9', line: '#e3dcef' };
 
-export function renderPdf(doc, { author, title }) {
+export function renderPdf(doc, { author, title, demoOnly=false, payBasis=false }) {
   return new Promise((resolve, reject) => {
     const regular = firstExisting([process.env.PDF_FONT_PATH, 'C:/Windows/Fonts/arial.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf']);
     if (!regular) { reject(new Error('PDF_FONT_REQUIRED')); return; }
     const bold = firstExisting([process.env.PDF_FONT_BOLD_PATH, 'C:/Windows/Fonts/arialbd.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf']) || regular;
     const pdf = new PDFDocument({ size: 'A4', margin: 48, bufferPages: true, info: { Title: title, Author: author } }), chunks = [];
     pdf.on('data', chunk => chunks.push(chunk)); pdf.on('end', () => resolve(Buffer.concat(chunks))); pdf.on('error', reject);
-    const left = 48, width = pdf.page.width - 96, bottom = pdf.page.height - 70;
+    const left = 48, width = pdf.page.width - 96, bottom = pdf.page.height - (payBasis?95:70);
     const ensure = height => { if (pdf.y + height > bottom) { pdf.addPage(); pdf.x = left; } };
 
     // Cover
@@ -92,8 +93,14 @@ export function renderPdf(doc, { author, title }) {
     const range = pdf.bufferedPageRange();
     for (let i = range.start; i < range.start + range.count; i++) {
       pdf.switchToPage(i);
+      if(payBasis){
+        pdf.font(regular).fontSize(8).fillColor(colors.body).text(
+          'Berechnungsgrundlage: Richtlinie (EU) 2023/970 (EU-Standardmethodik ·\nVorbehaltlich nationaler Durchführungsbestimmungen in DE/AT/SI)',
+          left,754,{width,lineGap:1});
+      }
       pdf.font(regular).fontSize(8).fillColor('#a092af').text(`Equitensa · ${title} · ${i + 1} / ${range.count}`, left, 798, { lineBreak: false });
     }
+    if(demoOnly)watermark(pdf,regular,PAY_MARK);
     pdf.end();
   });
 }

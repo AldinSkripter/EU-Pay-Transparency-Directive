@@ -1,0 +1,5 @@
+body { background:#f7f6fc; color:#27213d; font:1rem/1.6 system-ui,sans-serif; margin:0 }
+main { max-width:42rem; margin:10vh auto; padding:2rem }
+article { white-space:pre-wrap; overflow-wrap:anywhere; margin-bottom:2rem }
+a { color:#5436b7; font-weight:600; text-underline-offset:4px }
+nav { display:flex; flex-wrap:wrap; gap:1.5rem; border-top:1px solid #dcd7ed; padding-top:1.5rem; margin-top:3rem }

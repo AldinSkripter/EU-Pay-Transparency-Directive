@@ -1,3 +1,5 @@
+import {payCapacity,overCapacity} from './pay-capacity.js';
+import {archivePayReport} from './pay-report-archive.js';
 import {payImportLimits} from '../shared/pay-import-limits.js';
 import { parse } from 'csv-parse/sync';
 import { pseudonymFor, renderDocument, mimeFor } from './worker-rights.js';
@@ -102,11 +104,11 @@ export function nationalDocument(company, snapshot, supplement) {
     sections.push({ id: 'method', title: 'Hochrechnung und Datenschutz', paragraphs: [supplement.method, 'Entgeltbestandteile einschließlich Sonderzahlungen und Sachleistungen müssen vollständig und fachlich richtig zugeordnet sein. Änderungen des Beschäftigungsausmaßes oder der Beschäftigungsdauer vor dem Import fachlich aufbereiten. Die Anonymität ist unter Berücksichtigung des betrieblichen Zusatzwissens zu prüfen.'] },
       { id: 'delivery', title: 'Bereitstellung (§ 11a Abs. 3)', paragraphs: ['Im ersten Quartal des Folgejahres an das zuständige Belegschaftsorgan übermitteln; besteht keines, betriebliche Einsicht und Bekanntmachung ermöglichen. Kein öffentlicher Bericht und keine automatische Behördenübermittlung.'] });
   }
-  sections.push({ id: 'review', title: 'Bestätigung und Quellen', paragraphs: ['Zusatzangaben wurden vom Arbeitgeber bestätigt. Vor Verwendung Inhalt, Anwendungsbereich und aktuelle Rechtslage prüfen; keine amtlich zertifizierte Vorlage.', rule.source, rule.detailSource] });
+  sections.push({ id: 'review', title: 'Bestätigung und Quellen', paragraphs: ['Zusatzangaben wurden vom Arbeitgeber bestätigt. Vor Verwendung Inhalt, Anwendungsbereich und aktuelle Rechtslage prüfen; keine behördlich bestätigte Vorlage.', rule.source, rule.detailSource] });
   return { language: 'de', title: rule.title, subtitle: rule.id, status: 'Auf Grundlage der bestätigten Arbeitgeberangaben erstellt.', coverLine: `${company.name} · ${snapshot.reporting_year} · ${company.country}`, sections };
 }
 
-export function nationalReportRoutes(app, { store, secret, yearValue }) {
+export function nationalReportRoutes(app, { store, secret, yearValue, accountKey }) {
   const wrap = handler => async (req, res, next) => { try { await handler(req, res); } catch (e) { if (['NATIONAL_DATA_INCOMPLETE', 'NATIONAL_TEMPLATE_UNVERIFIED', 'NO_DATA', 'INVALID_YEAR', 'INVALID_FORMAT'].includes(e.message)) res.status(400).json({ error: e.message }); else next(e); } };
   const context = async req => {
     const year = yearValue(req.query.year ?? req.body?.year), company = req.session.company;
@@ -130,10 +132,19 @@ export function nationalReportRoutes(app, { store, secret, yearValue }) {
     const { year, company, snapshot, key } = await context(req), format = req.body.format || 'pdf';
     if (!['pdf', 'txt', 'html'].includes(format)) throw new Error('INVALID_FORMAT');
     if (!snapshot) throw new Error('NO_DATA');
-    const doc = nationalDocument(company, snapshot, await store.companyDocument(company.id, key));
+    const {limit}=await payCapacity(store,company.id);
+    if(overCapacity(limit,snapshot,await store.getWorkflow(company.id,year)))
+      return res.status(402).json({error:'PLAN_EMPLOYEE_LIMIT',limit});
+    const supplement=await store.companyDocument(company.id,key);
+    const doc = nationalDocument(company, snapshot, supplement);
     const output = await renderDocument(doc, format, company, doc.title);
-    await store.audit(company.id, 'national_report_exported', { year, snapshot_id: snapshot.id, format, user_id: req.session.user.id });
-    res.setHeader('Content-Disposition', `attachment; filename="equitensa-${company.country}-${year}-national.${format}"`);
+    const filename=`attachment; filename="equitensa-${company.country}-${year}-national.${format}"`;
+    const entry=await archivePayReport(store,accountKey,{company,user:req.session.user,
+      snapshot:{...snapshot,supplement,nationalRule:nationalRules[company.country],history:[],audience:'internal'},
+      output,format,type:'national',mime:mimeFor(format),filename});
+    await store.audit(company.id,'national_report_exported',{year,snapshot_id:snapshot.id,format,user_id:req.session.user.id,
+      report_id:entry.id,methodology_version:entry.methodology_version,created_at:entry.created_at,sha256:entry.sha256});
+    res.set({'Content-Disposition':filename,'X-Report-Methodology':entry.methodology_version,'X-Report-Id':entry.id,'X-Report-SHA256':entry.sha256});
     res.type(mimeFor(format)).send(output);
   }));
 }

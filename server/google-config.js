@@ -1,6 +1,6 @@
 import { controlAudit } from './control-store.js';
 
-export const googleRedirects = ['de','at','si'].map(tld=>`https://equitensa.${tld}/api/auth/google/callback`);
+export const googleRedirects = ['de'].map(tld=>`https://equitensa.${tld}/api/auth/google/callback`);
 export const defaultGoogle = () => ({enabled:false,clientId:'',clientSecret:'',redirectUris:googleRedirects,revision:0});
 export const googleView = config => ({enabled:config.enabled,clientId:config.clientId,clientSecretConfigured:!!config.clientSecret,redirectUris:config.redirectUris,revision:config.revision});
 export function googleDraft(body,previous,demo) {
@@ -11,8 +11,8 @@ export function googleDraft(body,previous,demo) {
   const redirectUris=[...new Set(body.redirectUris.map(value=>value.trim()).filter(Boolean))];
   for(const value of redirectUris){
     let url;try{url=new URL(value);}catch{throw new Error('INVALID_GOOGLE_REDIRECT');}
-    const production=url.protocol==='https:' && /^(www\.)?equitensa\.(de|at|si)$/.test(url.hostname) && !url.port;
-    const local=demo && url.protocol==='http:' && ['localhost','127.0.0.1','localhost.at','localhost.si'].includes(url.hostname);
+    const production=url.protocol==='https:' && /^(www\.)?equitensa\.de$/.test(url.hostname) && !url.port;
+    const local=demo && url.protocol==='http:' && ['localhost','127.0.0.1'].includes(url.hostname);
     if((!production&&!local)||url.username||url.password||url.search||url.hash||url.pathname!=='/api/auth/google/callback'||url.href!==value)throw new Error('INVALID_GOOGLE_REDIRECT');
   }
   if(body.enabled && (!/^[a-zA-Z0-9_-]+\.apps\.googleusercontent\.com$/.test(clientId)||!clientSecret||!redirectUris.length))throw new Error('GOOGLE_SETTINGS_INCOMPLETE');

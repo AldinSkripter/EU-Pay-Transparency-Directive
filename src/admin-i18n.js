@@ -15,9 +15,13 @@ export const saveLang=lang=>{try{localStorage.setItem(STORAGE,lang);}catch{}};
 export const makeT=lang=>(key,vars={})=>(lang==='de'?de[key]??key:key).replace(/\{(\w+)\}/g,(match,name)=>vars[name]??match);
 
 export const errorMessages={
+  INVALID_ISSUER:'Check issuer details, VAT ID, IBAN, BIC and template fields.',
+  CHECK_PAYMENT:'Check payment status in Stripe before attempting again.',
+  INVOICE_CLOSED:'This invoice is already closed.',
   EMAIL_SETTINGS_CHANGED:'Email settings changed. Reload before saving.',
+  INVALID_LEGAL_PAGE:'Check the document text and country.',
   INVALID_EMAIL_SETTINGS:'Check the sender, SMTP settings and brand colors.',
-  INVALID_EMAIL_TEMPLATE:'Complete every template field for DE, AT and SI.',
+  INVALID_EMAIL_TEMPLATE:'Complete every German template field.',
   SMTP_SETTINGS_INCOMPLETE:'Enter the SMTP host, username and password.',
   SMTP_CONNECTION_FAILED:'SMTP connection failed. Check the host, port, TLS and credentials.',
   EMAIL_DELIVERY_FAILED:'Email delivery failed. Check the SMTP settings and delivery log.',
@@ -36,7 +40,7 @@ export const errorMessages={
   INVALID_PAYMENT_SETTINGS:'Check the billing mode and the price IDs.',
   INVALID_RETURN_ORIGIN:'The return address must be an HTTPS Equitensa domain of the matching country.',
   PAYMENT_MODE_UNAVAILABLE:'Simulation is only available locally. Real billing requires production, HTTPS and a database.',
-  STRIPE_SETTINGS_INCOMPLETE:'Enter the key and webhook secret for the chosen billing mode and all six Stripe prices.',
+  STRIPE_SETTINGS_INCOMPLETE:'Enter the key and webhook secret for the chosen billing mode and all five annual Stripe prices.',
   DUPLICATE_STRIPE_PRICE:'Every package and billing period needs its own Stripe price ID.',
   STRIPE_CONNECTION_FAILED:'The Stripe connection could not be confirmed. Check the key and that Stripe is reachable.',
   STRIPE_PRICE_MISMATCH:'Stripe prices must be active, in EUR, with the matching amount and a monthly or yearly period. Use prices without tax included.',
@@ -52,9 +56,12 @@ export const errorMessages={
 export const fallbackError='The action was not completed. Try again or check the server configuration.';
 
 const deErrors={
+  'Check issuer details, VAT ID, IBAN, BIC and template fields.':'Bitte Ausstellerdaten, USt-IdNr., IBAN, BIC und Vorlagen prüfen.',
+  'Check payment status in Stripe before attempting again.':'Vor einem neuen Versuch den Zahlungsstatus in Stripe prüfen.',
+  'This invoice is already closed.':'Diese Rechnung ist bereits abgeschlossen.',
   'Email settings changed. Reload before saving.':'E-Mail-Einstellungen wurden geändert. Laden Sie die Seite vor dem Speichern neu.',
   'Check the sender, SMTP settings and brand colors.':'Prüfen Sie Absender, SMTP-Einstellungen und Markenfarben.',
-  'Complete every template field for DE, AT and SI.':'Füllen Sie alle Vorlagenfelder für DE, AT und SI aus.',
+  'Complete every German template field.':'Füllen Sie alle Felder der deutschen Vorlage aus.',
   'Enter the SMTP host, username and password.':'Geben Sie SMTP-Host, Benutzername und Passwort ein.',
   'SMTP connection failed. Check the host, port, TLS and credentials.':'SMTP-Verbindung fehlgeschlagen. Prüfen Sie Host, Port, TLS und Zugangsdaten.',
   'Email delivery failed. Check the SMTP settings and delivery log.':'E-Mail-Versand fehlgeschlagen. Prüfen Sie SMTP-Einstellungen und Versandprotokoll.',
@@ -73,7 +80,7 @@ const deErrors={
   'Check the billing mode and the price IDs.':'Prüfen Sie den Abrechnungsmodus und die Preis-IDs.',
   'The return address must be an HTTPS Equitensa domain of the matching country.':'Die Rücksprungadresse muss eine HTTPS-Domain von Equitensa im passenden Land sein.',
   'Simulation is only available locally. Real billing requires production, HTTPS and a database.':'Die Simulation ist nur lokal verfügbar. Echte Abrechnung erfordert Produktion, HTTPS und eine Datenbank.',
-  'Enter the key and webhook secret for the chosen billing mode and all six Stripe prices.':'Geben Sie Schlüssel und Webhook-Secret für den gewählten Modus sowie alle sechs Stripe-Preise ein.',
+  'Enter the key and webhook secret for the chosen billing mode and all five annual Stripe prices.':'Geben Sie Schlüssel und Webhook-Secret für den gewählten Modus sowie alle fünf Stripe-Jahrespreise ein.',
   'Every package and billing period needs its own Stripe price ID.':'Jedes Paket und jeder Abrechnungszeitraum braucht eine eigene Stripe-Preis-ID.',
   'The Stripe connection could not be confirmed. Check the key and that Stripe is reachable.':'Die Stripe-Verbindung konnte nicht bestätigt werden. Prüfen Sie den Schlüssel und die Erreichbarkeit von Stripe.',
   'Stripe prices must be active, in EUR, with the matching amount and a monthly or yearly period. Use prices without tax included.':'Stripe-Preise müssen aktiv sein, in EUR lauten, den passenden Betrag und einen monatlichen oder jährlichen Zeitraum haben. Verwenden Sie Preise ohne enthaltene Steuer.',

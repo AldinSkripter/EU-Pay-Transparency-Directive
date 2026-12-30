@@ -4,7 +4,7 @@ export const textEncodings = [
   { id: 'utf-8', label: 'UTF-8' },
   { id: 'utf-16le', label: 'UTF-16 LE' },
   { id: 'utf-16be', label: 'UTF-16 BE' },
-  { id: 'windows-1252', label: 'Windows-1252 (DE / AT, DATEV, SAP)' },
+  { id: 'windows-1252', label: 'Windows-1252 (DE, DATEV, SAP)' },
   { id: 'windows-1250', label: 'Windows-1250 (SI, Pantheon, Birokrat)' },
   { id: 'iso-8859-1', label: 'ISO-8859-1 (Latin-1)' },
   { id: 'iso-8859-15', label: 'ISO-8859-15 (Latin-9, €)' },

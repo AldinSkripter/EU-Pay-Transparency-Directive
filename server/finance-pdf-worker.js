@@ -9,7 +9,7 @@ const require=createRequire(import.meta.url);
 let task;
 try{
  task=getDocument({data:new Uint8Array(workerData.bytes),isEvalSupported:false,useSystemFonts:false,stopAtErrors:true,standardFontDataUrl:join(dirname(require.resolve('pdfjs-dist/package.json')),'standard_fonts').replaceAll('\\','/')+'/'});const doc=await task.promise;
- if(doc.numPages>5)throw Error('FINANCE_PDF_PAGE_LIMIT');
+ if(doc.numPages>20)throw Error('FINANCE_PDF_PAGE_LIMIT');
  const attachments=await doc.getAttachments();const candidates=[...(attachments||new Map()).entries()].filter(([id,a])=>/^(factur-x|zugferd-invoice|xrechnung)\.xml$/i.test(a.filename));
  if(candidates.length>1)throw Error('FINANCE_MULTIPLE_INVOICES');
  let result;
@@ -26,7 +26,7 @@ try{
    }
    pages.push(text.slice(0,30000));page.cleanup();
   }
-  const text=pages.join('\n').slice(0,60000);result={text,suggestions:receiptSuggestions(text),requiresReview:true,format:scanned?'PDF / OCR':'PDF / Text',validated:false};
+  const text=pages.join('\n');result={text,suggestions:receiptSuggestions(text),requiresReview:true,format:scanned?'PDF / OCR':'PDF / Text',validated:false};
  }
  parentPort.postMessage({result});
 }catch(e){parentPort.postMessage({error:e.message});}finally{if(task)await task.destroy();}

@@ -5,121 +5,121 @@
       "method": "GET",
       "path": "/api/context",
       "source": "server/app.js",
-      "line": 83
+      "line": 105
     },
     {
       "method": "GET",
       "path": "/api/health",
       "source": "server/app.js",
-      "line": 84
+      "line": 106
     },
     {
       "method": "GET",
       "path": "/api/regulatory",
       "source": "server/app.js",
-      "line": 85
+      "line": 107
     },
     {
       "method": "POST",
       "path": "/api/auth/register",
       "source": "server/app.js",
-      "line": 91
+      "line": 113
     },
     {
       "method": "POST",
       "path": "/api/auth/login",
       "source": "server/app.js",
-      "line": 105
+      "line": 127
     },
     {
       "method": "POST",
       "path": "/api/demo",
       "source": "server/app.js",
-      "line": 118
+      "line": 140
     },
     {
       "method": "POST",
       "path": "/api/auth/logout",
       "source": "server/app.js",
-      "line": 151
+      "line": 175
     },
     {
       "method": "GET",
       "path": "/api/me",
       "source": "server/app.js",
-      "line": 155
+      "line": 179
     },
     {
       "method": "GET",
       "path": "/api/analysis",
       "source": "server/app.js",
-      "line": 163
+      "line": 187
     },
     {
       "method": "GET",
       "path": "/api/integrations",
       "source": "server/app.js",
-      "line": 168
+      "line": 192
     },
     {
       "method": "GET",
       "path": "/api/employer-context",
       "source": "server/app.js",
-      "line": 169
+      "line": 193
     },
     {
       "method": "GET",
       "path": "/api/workflow",
       "source": "server/app.js",
-      "line": 174
+      "line": 198
     },
     {
       "method": "GET",
       "path": "/api/reporting-plan",
       "source": "server/app.js",
-      "line": 178
+      "line": 202
     },
     {
       "method": "POST",
       "path": "/api/workflow",
       "source": "server/app.js",
-      "line": 185
+      "line": 209
     },
     {
       "method": "GET",
       "path": "/api/import/history",
       "source": "server/app.js",
-      "line": 195
+      "line": 219
     },
     {
       "method": "POST",
       "path": "/api/import",
       "source": "server/app.js",
-      "line": 196
+      "line": 220
     },
     {
       "method": "POST",
       "path": "/api/import/quality",
       "source": "server/app.js",
-      "line": 242
+      "line": 266
     },
     {
       "method": "POST",
       "path": "/api/import/assist",
       "source": "server/app.js",
-      "line": 247
+      "line": 271
     },
     {
       "method": "POST",
       "path": "/api/import/preview",
       "source": "server/app.js",
-      "line": 257
+      "line": 281
     },
     {
       "method": "GET",
       "path": "/api/reports/:format",
       "source": "server/app.js",
-      "line": 277
+      "line": 301
     },
     {
       "method": "POST",
@@ -467,37 +467,37 @@
       "method": "GET",
       "path": "/api/billing",
       "source": "server/billing.js",
-      "line": 24
+      "line": 25
     },
     {
       "method": "POST",
       "path": "/api/billing/checkout",
       "source": "server/billing.js",
-      "line": 25
+      "line": 27
     },
     {
       "method": "POST",
       "path": "/api/billing/sandbox-confirm",
       "source": "server/billing.js",
-      "line": 56
+      "line": 61
     },
     {
       "method": "POST",
       "path": "/api/billing/portal",
       "source": "server/billing.js",
-      "line": 67
+      "line": 72
     },
     {
       "method": "GET",
       "path": "/api/billing/cancellation",
       "source": "server/billing.js",
-      "line": 109
+      "line": 114
     },
     {
       "method": "POST",
       "path": "/api/billing/cancellation",
       "source": "server/billing.js",
-      "line": 110
+      "line": 115
     },
     {
       "method": "GET",
@@ -510,6 +510,48 @@
       "path": "/api/company/brand",
       "source": "server/company-brand.js",
       "line": 15
+    },
+    {
+      "method": "GET",
+      "path": "/api/pay-office/spaces",
+      "source": "server/pay-office.js",
+      "line": 87
+    },
+    {
+      "method": "POST",
+      "path": "/api/pay-office/partner",
+      "source": "server/pay-office.js",
+      "line": 96
+    },
+    {
+      "method": "GET",
+      "path": "/api/pay-office/team",
+      "source": "server/pay-office.js",
+      "line": 117
+    },
+    {
+      "method": "POST",
+      "path": "/api/pay-office/team",
+      "source": "server/pay-office.js",
+      "line": 135
+    },
+    {
+      "method": "GET",
+      "path": "/api/pay-office/simulation",
+      "source": "server/pay-office.js",
+      "line": 187
+    },
+    {
+      "method": "GET",
+      "path": "/api/pay-office/avv",
+      "source": "server/pay-commercial.js",
+      "line": 62
+    },
+    {
+      "method": "POST",
+      "path": "/api/pay-office/avv",
+      "source": "server/pay-commercial.js",
+      "line": 69
     }
   ]
 }

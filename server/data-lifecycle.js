@@ -75,6 +75,9 @@ export async function purgeYear(store,companyId,year,{fingerprint,exceptionReaso
     }else{
       if(JSON.stringify(store.companyDocuments.get(`${companyId}:${policyKey}`))!==JSON.stringify(policy))throw new Error('DELETION_PREVIEW_CHANGED');
       // No awaits during the memory mutation: the demo operation is atomic within the event loop.
+      for(const [id,entry] of store.payReports||[]){
+        if(entry.company_id===companyId&&entry.source_ids.some(source=>ids.has(source)))store.payReports.delete(id);
+      }
       store.snapshots=store.snapshots.filter(s=>!(s.company_id===companyId&&s.reporting_year===year));
       store.importBatches=store.importBatches.filter(b=>!(b.company_id===companyId&&b.reporting_year===year));
       for(const p of inventory.profiles)store.importProfiles.delete(`${companyId}:${p.structure_hash}`);

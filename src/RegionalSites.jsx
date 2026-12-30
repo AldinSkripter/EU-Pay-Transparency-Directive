@@ -1,10 +1,10 @@
+import {legalLinks} from '../shared/legal-links.js';
 import React from 'react';
-import {regionalSites, regionalUrl} from '../shared/regional-sites.js';
 import './regional-sites.css';
 
-export default function RegionalSites({L}) {
-  return <nav className="regional-sites" aria-label={L('Regionale Websites','Regionalna spletna mesta')}>
-    <span>{L('Regionale Websites','Regionalna spletna mesta')}</span>
-    {Object.entries(regionalSites).map(([country,site])=><a key={country} href={regionalUrl(country,location.pathname)} hrefLang={site.language}>{site.label}<small>equitensa.{country.toLowerCase()}</small></a>)}
+export function LegalLinks({L}) {
+  const language=L('de','sl');
+  return <nav className="eq-legal-links" aria-label={L('Rechtliches','Pravne informacije')}>
+    {legalLinks.map(item=><a key={item.path} href={item.path+'?lang='+language} target="_blank" rel="noopener noreferrer">{L(item.de,item.sl)}</a>)}
   </nav>;
 }

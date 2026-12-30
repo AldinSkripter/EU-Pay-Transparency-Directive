@@ -67,7 +67,7 @@ export function employerControlRoutes(app,{store,yearValue}) {
     res.setHeader('Content-Disposition',`attachment; filename="equitensa-employer-evidence-${company.country}-${year}.${format}"`);
     if(format==='json')return res.json({company:{name:company.name,country:company.country},year,document,retentionPolicy:await store.companyDocument(company.id,'data_retention'),state,articles:directiveArticles,source:regulatory.source});
     const doc=controlsDocument(company,year,{...document,retentionPolicy:await store.companyDocument(company.id,'data_retention')},snapshot?.id);
-    const output=format==='txt'?renderText(doc):format==='html'?renderHtml(doc,{lang:doc.language,title:doc.title}):await renderPdf(doc,{author:company.name,title:doc.title});
+    const output=format==='txt'?renderText(doc):format==='html'?renderHtml(doc,{lang:doc.language,title:doc.title}):await renderPdf(doc, {demoOnly:company.demoOnly, author:company.name,title:doc.title});
     res.type({txt:'text/plain',html:'text/html',pdf:'application/pdf'}[format]).send(output);
   });
 }

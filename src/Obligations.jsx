@@ -1,6 +1,7 @@
+import {payRange} from './payPlans';
 import React,{useState} from 'react';
 import {ArrowUpRight,CalendarClock,Users,Check,Info} from 'lucide-react';
-import {ArrowButton,Tag,plans,recommendPlan,planRange,obligation,upcomingDeadlines,annualSavingsPercent} from './ui';
+import {ArrowButton,Tag,recommendPlan,obligation,upcomingDeadlines} from './ui';
 
 // The slider is logarithmic so 10 and 3 000 employees both fit. Rounding keeps the thresholds (100, 150,
 // 250, 1 000, 2 500) reachable; any exact headcount can still be typed into the number field.
@@ -18,8 +19,8 @@ const milestones=[
 
 export function ObligationExplorer({L,select}) {
   const [headcount,setHeadcount]=useState(180),[draft,setDraft]=useState('180');
-  const lang=L('de','sl'),number=n=>n.toLocaleString(lang==='sl'?'sl-SI':'de-DE');
-  const date=iso=>new Date(`${iso}T00:00:00Z`).toLocaleDateString(lang==='sl'?'sl-SI':'de-DE',{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
+  const lang=L('de-DE','sl-SI','en-GB'),number=n=>n.toLocaleString(lang);
+  const date=iso=>new Date(`${iso}T00:00:00Z`).toLocaleDateString(lang,{day:'numeric',month:'long',year:'numeric',timeZone:'UTC'});
   const set=n=>{const value=Math.min(Math.max(Math.round(n),1),100000);setHeadcount(value);setDraft(String(value));};
   const duty=obligation(headcount),plan=recommendPlan(headcount),deadlines=upcomingDeadlines(headcount,3);
   const frequency=duty.frequencyYears===1?L('jährlich','vsako leto'):L('alle drei Jahre','vsaka tri leta');
@@ -46,10 +47,9 @@ export function ObligationExplorer({L,select}) {
       </dl>:<p className="explorer-note">{L('Unter 100 Beschäftigten sieht die EU keine Meldepflicht nach Artikel 9 vor. Sie können freiwillig berichten, und die Mitgliedstaaten dürfen eine Pflicht einführen.','Pod 100 zaposlenimi EU ne predvideva obveznosti poročanja po členu 9. Poročate lahko prostovoljno, države članice pa lahko uvedejo obveznost.')}</p>}
       <p className="explorer-note"><Info size={14}/>{L('Unabhängig von der Größe gelten Artikel 5–7: Gehaltsangabe vor der Einstellung, zugängliche Entgeltkriterien und das Auskunftsrecht der Beschäftigten, zu beantworten binnen zwei Monaten.','Ne glede na velikost veljajo členi 5–7: podatek o plači pred zaposlitvijo, dostopna merila za plače in pravica zaposlenih do informacij, na katere je treba odgovoriti v dveh mesecih.')}</p>
       <div className="explorer-plan">
-        {plan?<><div><span className="eyebrow">{L('EMPFOHLENES PAKET','PRIPOROČENI PAKET')}</span><h4>{plan.name}</h4><p>{L('Für','Za')} {number(planRange(plan).from)}–{number(plan.limit)} {L('Beschäftigte','zaposlenih')}</p></div>
-          <div className="explorer-price"><strong>€{number(Math.round(plan.annual/12*100)/100)}<small>/ {L('Monat','mesec')}</small></strong><small>{L(`€${number(plan.annual)} jährlich · Mindestlaufzeit 12 Monate`,`€${number(plan.annual)} letno · najmanj 12 mesecev trajanja`)}</small></div>
-          <ArrowButton onClick={()=>select(plan.id,'annual')}>{L(`${plan.name} wählen`,`Izberite ${plan.name}`)}</ArrowButton></>
-        :<div><span className="eyebrow">{L('INDIVIDUELLES ANGEBOT','INDIVIDUALNA PONUDBA')}</span><h4>{L('Mehr als','Več kot')} {number(plans.at(-1).limit)} {L('Beschäftigte','zaposlenih')}</h4><p>{L('Unsere Pakete decken bis zu 2.500 Beschäftigte pro rechtlicher Einheit ab. Für größere Einheiten erstellen wir ein individuelles Angebot.','Naši paketi pokrivajo do 2.500 zaposlenih na pravno osebo. Za večje enote pripravimo individualno ponudbo.')}</p></div>}
+        {plan&&<><div><span className="eyebrow">{L('EMPFOHLENES PAKET','PRIPOROČENI PAKET')}</span><h4>{plan.name}</h4><p>{payRange(plan,L)}</p></div>
+          <div className="explorer-price"><strong>≈ €{number(plan.monthly)}<small>/ {L('Monat','mesec')}</small></strong><small>{L(`€${number(plan.annual)} jährlich · Mindestlaufzeit 12 Monate`,`€${number(plan.annual)} letno · najmanj 12 mesecev trajanja`,`€${number(plan.annual)} annually · Minimum term of 12 months`)}</small></div>
+          <ArrowButton onClick={()=>select(plan.id,'annual')}>{L(`${plan.name} wählen`,`Izberite ${plan.name}`,`Choose ${plan.name}`)}</ArrowButton></>}
       </div>
     </div>
     <ol className="timeline" aria-label={L('Wichtige Fristen','Ključni roki')}>{milestones.map(m=>{
@@ -62,6 +62,6 @@ export function ObligationExplorer({L,select}) {
       }[m.kind];
       return <li key={m.due} className={`${past?'past':''} ${mine?'mine':''}`}><span className="timeline-dot">{past?<Check size={12}/>:<CalendarClock size={12}/>}</span><time dateTime={m.due}>{date(m.due)}</time><strong>{label[0]}</strong><p>{label[1]}</p>{mine&&<Tag tone="violet">{L('Gilt für Sie','Velja za vas')}</Tag>}</li>;})}</ol>
     <a className="source-link" href="https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32023L0970" target="_blank" rel="noreferrer">{L('Richtlinie (EU) 2023/970 lesen · Art. 5–10 & 34','Preberite direktivo (EU) 2023/970 · členi 5–10 in 34')}<ArrowUpRight size={15}/></a>
-    <p className="explorer-disclaimer">{L('EU-Mindestvorgaben. Nationale Umsetzungsgesetze können strengere Schwellen, Fristen und Meldewege festlegen und ersetzen keine Rechtsberatung.','Minimalne zahteve EU. Nacionalni zakoni o prenosu lahko določijo strožje pragove, roke in kanale oddaje; to ni pravno svetovanje.')}</p>
+    <p className="explorer-disclaimer">{L('EU-Mindestvorgaben. Nationale Umsetzungsgesetze können strengere Schwellen, Fristen und Meldewege festlegen und ersetzen keine rechtliche Beratung.','Minimalne zahteve EU. Nacionalni zakoni o prenosu lahko določijo strožje pragove, roke in kanale oddaje; to ni pravno svetovanje.')}</p>
   </div>;
 }

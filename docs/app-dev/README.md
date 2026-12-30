@@ -4,6 +4,17 @@
 
 Prepared 15 November 2026. Intended clients: Flutter iOS and Android, one application with Pay and Finance modules.
 
+## Pay team and billing additions, 29 December 2026
+
+These are web-session endpoints. Mobile authentication and device integration still need separate testing. The route inventory lists the additional endpoints beyond the core OpenAPI subset.
+
+* Use GET `/api/pay-office/spaces` on the signed-in account. Each client contains a company and role. Send `X-Pay-Company` with that company's UUID on every delegated Pay request, including uploads and downloads. Keep caches separate per company and discard them on switching or 403. Never retry a failed delegated mutation without the header. The personal account, Finance and payment actions stay outside delegated workspaces.
+* GET `/api/pay-office/team` returns the plan, limit (null for unlimited) and members. The owner occupies one seat. Prepare has 1, Growth 5 and Scale unlimited. POST with email and role grants or replaces access for a verified user. POST with remove set to a member UUID revokes it. Roles are hr, admin (team management), reader (only GET `/api/reports/pdf?audience=workers&prepared=true&year=2026` or another report format), entity (requires a Scale managing account) and partner (HR access). Each participating client grants a seat under Growth or Scale. Client billing stays separate.
+* GET `/api/pay-office/simulation?year=2026` is for Growth and Scale. Calculate scenarios locally with annual gross raises in cents. Compare absolute hourly and annual mean gaps before display rounding. Do not write scenario results into payroll or approvals.
+* POST `/api/pay-office/partner` with client UUID, month YYYY-MM, commission and discount in integer euro cents. A second entry replaces that client/month. GET spaces returns entries. This private ledger does not initiate transfers or change invoices.
+* GET `/api/billing` exposes invoiceAvailable and, while awaiting payment, invoiceUrl where available. For invoice checkout include invoice with name, street, city, postal and vat alongside the existing plan, interval, accepted and contractVersion. The account determines the country. Open the hosted URL. Only a verified server-side payment event enables paid features. Sandbox confirmation is for local testing.
+* POST `/api/pay-office/avv` with client using the same address fields to preview text and hash. Present the exact text. Only after explicit consent repeat with client, hash and accept set to true. GET returns history with the accepted text and evidence. A 409 requires a new preview. A 503 indicates missing country text.
+
 **Team entry point:** read [START-HERE-FLUTTER](START-HERE-FLUTTER.md) first, followed by the current [package and parity matrix](PACKAGES-AND-PARITY.md). This handoff includes the Rechnungen 7.99 EUR package, server-enforced demo feature restrictions and invoice delivery APIs added on 15 November.
 
 ## What is ready today

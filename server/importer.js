@@ -1,3 +1,4 @@
+import {layouts,templateMapping} from '../shared/hr-import.js';
 import { parse } from 'csv-parse/sync';
 import {payImportLimits} from '../shared/pay-import-limits.js';
 
@@ -69,6 +70,10 @@ export function parseFixedWidth(text) {
 }
 
 export function suggestMapping(headers) {
+  for(const layout of layouts){
+    const mapping=templateMapping(layout,headers);
+    if(mapping)return {mapping,layout:layout.id,suggestions:Object.entries(mapping).map(([field,column])=>({field,column,confidence:'exact',requires_confirmation:true})),unmapped:headers.filter(h=>!Object.values(mapping).includes(h))};
+  }
   const mapping = {}, suggestions = [];
   for (const field of importFields) {
     const matches = headers.filter(h => [field,...(aliases[field] || [])].some(a => matchesHeader(h,a)));

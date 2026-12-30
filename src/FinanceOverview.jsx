@@ -3,7 +3,7 @@ import {ArrowUpRight,ArrowRight,Plus,Receipt,Wallet,Users,Building2,Check,Clock3
 import {Button} from './ui';
 
 export default function FinanceOverview({state:s,L,money,onNavigate}){
-  const invoices=s.documents.filter(d=>d.kind==='invoice'&&d.status==='issued');
+  const invoices=s.documents.filter(d=>d.kind==='invoice'&&!d.cancelledBy&&d.status==='issued');
   const paid=invoices.reduce((n,d)=>n+d.payments.reduce((a,p)=>a+p.amountCents,0),0);
   const outstanding=d=>d.grossCents-d.payments.reduce((a,p)=>a+p.amountCents,0);
   const open=invoices.reduce((n,d)=>n+outstanding(d),0),expenses=s.expenses.reduce((n,e)=>n+e.amountCents,0),drafts=s.documents.filter(d=>d.status==='draft').length;

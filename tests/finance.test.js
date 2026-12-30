@@ -1,10 +1,11 @@
+import {tenantSession} from './tenant-session.js';
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {randomUUID,createHash,randomBytes} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {PGlite} from '@electric-sql/pglite';
-import {createApp} from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import {MemoryStore,PostgresStore} from '../server/store.js';
 import {verifyAll} from './helpers.js';
 import {calculateFinance,financeInitial,validateFinanceProfile,issuanceProblems,financePdf} from '../server/finance.js';
@@ -71,11 +72,38 @@ test('receivables API includes partial payments, isolates companies and exports 
   assert.equal((await call(null,'/finance/receivables')).status,401);
   assert.equal((await call(cookie,'/finance/receivables.csv?contactId[x]=bad')).status,400);
 });
+async function paidFixture(t){
+  const store=new MemoryStore(),origins=[];
+  store.pool={async query(sql){
+    assert.match(sql,/FROM finance_subscriptions/);
+    return {rows:[{plan:'finance_pro',status:'active',seats:3,interval:'monthly'}]};
+  }};
+  const previous=process.env.FINANCE_RELEASE;
+  let app;
+  try{
+    process.env.FINANCE_RELEASE='enabled';
+    app=createApp({store,secure:true,origins,secret:'s'.repeat(64)});
+  }finally{
+    if(previous===undefined)delete process.env.FINANCE_RELEASE;
+    else process.env.FINANCE_RELEASE=previous;
+  }
+  const server=app.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const origin='http://127.0.0.1:'+server.address().port;
+  origins.push(origin);
+  const register=async country=>(await tenantSession(store,country)).cookie;
+  const call=(cookie,path,body,headers={})=>fetch(origin+'/api'+path,{
+    method:body===undefined?'GET':'POST',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/json',...headers},body:JSON.stringify(body)
+  });
+  return {call,register,store};
+}
+
 async function fixture(t){
   const store=new MemoryStore(),accountKey=randomBytes(32),server=createApp({store,demo:true,secret:'a'.repeat(64),accountKey}).listen(0,'127.0.0.1');await once(server,'listening');
   t.after(()=>{server.closeAllConnections();server.close();});const origin=`http://127.0.0.1:${server.address().port}`;
   const call=(cookie,path,body,headers={})=>fetch(origin+'/api'+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'}),...headers},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const register=async country=>{const r=await call(null,'/auth/register',{email:randomUUID()+'@example.com',password:'correct-horse-123',companyName:'Finance '+country,country});assert.equal(r.status,201);verifyAll(store);return r.headers.get('set-cookie').split(';')[0];};
+  const register=async country=>{const tenant=await tenantSession(store,country,undefined,'Finance '+country);return tenant.cookie;};
   return {store,call,register,financeVault:new FinanceFileVault({key:accountKey,demo:true})};
 }
 
@@ -132,7 +160,7 @@ test('foreign contacts can be stored in every issuer market without enabling cro
 });
 
 for(const country of ['DE','AT','SI'])test(`${country}: issuance preflight, original bundle, email draft and external delivery are tenant-safe`,{skip:!validatorAvailable()},async t=>{
- const {call,register}=await fixture(t),cookie=await register(country),other=await register(country);
+ const {call,register}=await paidFixture(t),cookie=await register(country),other=await register(country);
  let s=(await(await call(cookie,'/finance')).json()).state;
  const save=async(path,body)=>{const r=await call(cookie,'/finance'+path,{...body,revision:s.revision});assert.ok(r.ok,await r.clone().text());const v=await r.json();s=v.state;return v.result;};
  await save('/settings',{...profile(country),email:'issuer@example.com'});
@@ -180,7 +208,7 @@ test('issued originals are immutable, tenant-bound, archived and retry-safe',asy
 });
 
 test('validated DE issuance saves XML and PDF, while validation failure consumes no number', {skip:!validatorAvailable()},async t=>{
-  const {call,register}=await fixture(t),cookie=await register('DE');let s=(await(await call(cookie,'/finance')).json()).state;
+  const {call,register}=await paidFixture(t),cookie=await register('DE');let s=(await(await call(cookie,'/finance')).json()).state;
   const save=async(path,body)=>{const r=await call(cookie,'/finance'+path,{...body,revision:s.revision});assert.ok(r.ok,await r.clone().text());const result=await r.json();s=result.state;return result.result;};
   await save('/settings',{...profile('DE'),email:'issuer@example.com'});const c=await save('/contacts',{...contact('DE'),email:'buyer@example.com'});
   const input={kind:'invoice',contactId:c.id,...dates,reference:'ORDER-123',einvoice:{contactName:'Jane',contactPhone:'+49123456789'},lines:[line('19')]};
@@ -309,7 +337,7 @@ test('bank CSV imports are exact, deduplicated, atomic and reconciled only after
   assert.equal((await(await call(other,'/finance')).json()).state.bankTransactions,undefined);
 });
 test('e-invoice API uses company country, validates before download and does not issue or persist drafts',{skip:!validatorAvailable()},async t=>{
-  const {call,register}=await fixture(t),cookie=await register('DE'),other=await register('SI');let state=(await(await call(cookie,'/finance')).json()).state;
+  const {call,register}=await paidFixture(t),cookie=await register('DE'),other=await register('SI');let state=(await(await call(cookie,'/finance')).json()).state;
   const save=async(path,body)=>{const r=await call(cookie,'/finance'+path,{...body,revision:state.revision});assert.ok(r.ok);const j=await r.json();state=j.state;return j.result;};
   await save('/settings',{...profile('DE'),email:'seller@example.com'});const c=await save('/contacts',{...contact('DE'),email:'buyer@example.com'});
   const body={kind:'invoice',contactId:c.id,...dates,lines:[line('19')],reference:'ORDER-1',einvoice:{contactName:'Test Person',contactPhone:'+4912345678'},format:'xrechnung'};
@@ -319,7 +347,7 @@ test('e-invoice API uses company country, validates before download and does not
   assert.equal((await(await call(cookie,'/finance')).json()).state.documents.length,0);
 });
 for(const [country,format,wrong,rate] of [['AT','ebinterface','eslog','20'],['SI','eslog','ebinterface','22']])test(`${country} national export API is country-bound and returns reviewed-import-compatible XML`,{skip:!validatorAvailable(),timeout:60000},async t=>{
- const {call,register}=await fixture(t),cookie=await register(country);let state=(await(await call(cookie,'/finance')).json()).state;
+ const {call,register}=await paidFixture(t),cookie=await register(country);let state=(await(await call(cookie,'/finance')).json()).state;
  const save=async(path,body)=>{const r=await call(cookie,'/finance'+path,{...body,revision:state.revision});assert.ok(r.ok,await r.clone().text());const j=await r.json();state=j.state;return j.result;};
  await save('/settings',{...profile(country),email:'seller@example.com'});
  const c=await save('/contacts',{...contact(country),email:'buyer@example.com',vatId:country==='AT'?'ATU12345678':'SI12345678'});
@@ -396,19 +424,27 @@ for(const country of ['DE','AT','SI'])test(`${country}: isolated settings, draft
   const pdf=await call(cookie,`/finance/documents/${d.id}/pdf`);assert.equal(pdf.status,200);assert.ok((await pdf.text()).startsWith('%PDF'));
   assert.equal((await call(other,`/finance/documents/${d.id}/pdf`)).status,404);
   assert.equal((await (await call(other,'/finance')).json()).state.documents.length,0);
-  await save('/demo-subscription',{plan:'finance_business',paidSeats:6,interval:'monthly',accepted:true});assert.equal(s.subscription.monthlyCents,4795);
+  if(country!=='DE'){
+    for(const endpoint of ['/finance/demo-subscription','/finance/checkout','/billing/checkout']){
+      const blocked=await call(cookie,endpoint,{accepted:true,revision:s.revision});
+      assert.equal(blocked.status,403);
+      assert.equal((await blocked.json()).error,'MARKET_DISABLED');
+    }
+  }else{
+  await save('/demo-subscription',{plan:'finance_business',paidSeats:6,interval:'monthly',...acceptance(country,true),accepted:true});assert.equal(s.subscription.monthlyCents,4795);
   assert.equal((await call(cookie,'/finance/recurring/run',{revision:s.revision})).status,403);
-  await save('/demo-subscription',{plan:'finance_start',paidSeats:1,interval:'annual',accepted:true});
+  await save('/demo-subscription',{plan:'finance_start',paidSeats:1,interval:'annual',...acceptance(country,true),accepted:true});
   assert.equal(s.subscription.chargeCents,9588);
   for(const endpoint of ['/bank/preview','/bank/import','/expenses','/receipt-scan','/receipt-import','/recurring/run']){
     const denied=await call(cookie,'/finance'+endpoint,{revision:s.revision});
     assert.equal(denied.status,403,endpoint);assert.equal((await denied.json()).error,'FINANCE_PLAN_UPGRADE_REQUIRED');
   }
   assert.equal((await call(cookie,`/finance/documents/${d.id}/pdf`)).status,200);
-  await save('/demo-subscription',{plan:'finance_start',paidSeats:2,interval:'monthly',accepted:true},400);
-  await save('/demo-subscription',{plan:'finance_pro',paidSeats:3,interval:'monthly',accepted:true});
+  await save('/demo-subscription',{plan:'finance_start',paidSeats:2,interval:'monthly',...acceptance(country,true),accepted:true},400);
+  await save('/demo-subscription',{plan:'finance_pro',paidSeats:3,interval:'monthly',...acceptance(country,true),accepted:true});
   assert.equal((await call(cookie,'/finance/recurring/run',{revision:s.revision})).status,200);
   s=(await (await call(cookie,'/finance')).json()).state;
+  }
   assert.equal((await (await call(cookie,'/billing')).json()).order,null);
   if(country==='DE'){
     const blocked=await save(`/documents/${d.id}/issue`,{confirm:true,taxScopeConfirmed:true},422);
@@ -423,6 +459,14 @@ for(const country of ['DE','AT','SI'])test(`${country}: isolated settings, draft
   await save(`/documents/${d.id}/payment`,{amount:'10.00',paidOn:'2026-01-02',reference:'bank'});assert.equal(s.documents.find(doc=>doc.id===d.id).payments[0].amountCents,1000);
   await save(`/documents/${d.id}/edit`,{kind:'invoice',contactId:c.id,...dates,lines:[line(country==='SI'?'22':'20')]},409);
   await save(`/documents/${d.id}/payment`,{amount:'99999.00',paidOn:'2026-01-02'},400);
+  assert.equal(issued.finalization.status,'FINALIZED');
+  assert.match(issued.hash,/^[a-f0-9]{64}$/);
+  const correction=(await save('/documents/'+d.id+'/reverse',{confirm:true,kind:country==='AT'?'storno':'credit'},201)).result;
+  assert.equal(correction.grossCents,-issued.grossCents);
+  assert.equal(correction.reference,issued.number);
+  assert.equal(s.documents.find(x=>x.id===issued.id).hash,issued.hash);
+  await save('/documents/'+d.id+'/reverse',{confirm:true,kind:'credit'},409);
+  await save('/documents/'+d.id+'/payment',{amount:'1',paidOn:'2026-01-02'},400);
   await save('/expenses',{supplier:'Vendor',reference:'INV-1',incurredOn:'2026-01-01',amount:'12.50'},201);
   await save('/expenses',{supplier:'Vendor',reference:'INV-1',incurredOn:'2026-01-01',amount:'12.50'},409);
   await save('/documents',{kind:'invoice',contactId:c.id,...dates,issueDate:'2026-99-01',lines:[line(country==='SI'?'22':'20')]},400);
@@ -447,7 +491,7 @@ test('PostgreSQL Finance changes persist and rollback atomically in the existing
 test('existing HR sessions do not enable production Finance before independent permissions and billing',async t=>{
   const store=new MemoryStore(),server=createApp({store,demo:false,secret:'a'.repeat(64),origins:['http://localhost:3000']}).listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>{server.closeAllConnections();server.close();});
   const origin=`http://127.0.0.1:${server.address().port}`;
-  const registered=await fetch(origin+'/api/auth/register',{method:'POST',headers:{Origin:'http://localhost:3000','Content-Type':'application/json'},body:JSON.stringify({companyName:'HR only',country:'AT',email:'hr-only@example.test',password:'correct-horse-123'})});
+  const registered=await fetch(origin+'/api/auth/register',{method:'POST',headers:{Origin:'http://localhost:3000','Content-Type':'application/json'},body:JSON.stringify({...acceptance('DE',false),companyName:'HR only',country:'DE',email:'hr-only@example.test',password:'correct-horse-123'})});
   assert.equal(registered.status,201);verifyAll(store);const cookie=registered.headers.get('set-cookie').split(';')[0];
   assert.equal((await fetch(origin+'/api/finance',{headers:{Cookie:cookie}})).status,503);
   assert.equal((await fetch(origin+'/api/billing',{headers:{Cookie:cookie}})).status,200);

@@ -1,0 +1,40 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {PGlite} from '@electric-sql/pglite';
+import {readFile} from 'node:fs/promises';
+import {randomUUID,randomBytes} from 'node:crypto';
+import {archivePayReport,readPayReport} from '../server/pay-report-archive.js';
+
+test('PostgreSQL archive freezes inputs and original bytes until source retention purge',async t=>{
+  const db=new PGlite();
+  t.after(()=>db.close());
+  await db.exec(await readFile('db/001_initial.sql','utf8'));
+  const sql=await readFile('db/014_pay_report_archive.sql','utf8');
+  await db.exec(sql);
+  await db.exec(sql);
+  const store={pool:{async query(sql,params){
+    const result=await db.query(sql,params);
+    return {...result,rowCount:result.affectedRows};
+  }}};
+  const key=randomBytes(32),company={id:randomUUID()},user={id:randomUUID()};
+  const snapshot={id:randomUUID(),reporting_year:2026,rows:[{base_annual:50000}],history:[{id:randomUUID(),rows:[]}],audience:'workers'};
+  await db.query("INSERT INTO companies(id,name,country) VALUES ($1,'Test','DE')",[company.id]);
+  await db.query("INSERT INTO snapshots(id,company_id,reporting_year,source) VALUES ($1,$2,2026,'csv'),($3,$2,2025,'csv')",[snapshot.id,company.id,snapshot.history[0].id]);
+  const source=await db.query("INSERT INTO employees(company_id,snapshot_id,anonymized_id,gender,job_title,worker_category,base_annual,bonuses_annual,paid_hours_annual,hours_per_week,base_hourly,variable_hourly,total_hourly,fte_hourly_rate) VALUES ($1,$2,'A','F','QA','QA',95000.0000001,0,1000,20,95,0,95,95) RETURNING base_annual::text",[company.id,snapshot.id]);
+  assert.equal(source.rows[0].base_annual,'95000.0000001');
+  const input={company,user,snapshot,output:'original',format:'txt',type:'report'};
+  const entry=await archivePayReport(store,key,input);
+  snapshot.rows[0].base_annual=10;
+  const frozen=await readPayReport(store,key,company.id,entry.id);
+  assert.equal(frozen.output.toString(),'original');
+  assert.equal(frozen.snapshot.rows[0].base_annual,50000);
+  assert.equal(frozen.entry.user_id,user.id);
+  assert.ok(Date.parse(frozen.entry.created_at));
+  assert.equal(frozen.entry.methodology_version,'EU-2023-970-Baseline-v1.0');
+  assert.equal(await readPayReport(store,key,randomUUID(),entry.id),null);
+  await assert.rejects(db.exec('UPDATE pay_report_archive SET reporting_year=2027'),/Immutable/);
+  await assert.rejects(db.exec('DELETE FROM pay_report_archive'),/Immutable/);
+  await db.query('DELETE FROM snapshots WHERE id=$1',[snapshot.history[0].id]);
+  assert.equal(await readPayReport(store,key,company.id,entry.id),null);
+  await assert.rejects(archivePayReport(store,key,input),/SOURCE_CHANGED/);
+});

@@ -1,0 +1,15 @@
+.invoice-admin{display:grid;gap:20px;min-width:0}
+.invoice-admin h2,.sub-archive h2{font-size:21px;margin:0 0 16px}
+.invoice-admin textarea{width:100%;padding:12px;border:1px solid #dcd7eb;border-radius:12px;resize:vertical;font:inherit}
+.issuer-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(224px,100%),1fr));gap:12px;border:0;padding:0;margin:16px 0 22px;min-width:0}
+.invoice-admin .issuer-grid .field{margin:0;min-width:0}
+.sub-preview{white-space:pre-wrap;background:#f6f4ff;padding:22px;border-radius:14px;overflow-wrap:anywhere}
+.sub-list article{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;border-top:1px solid #eae6f3;padding:18px 0;font-size:14px;overflow-wrap:anywhere}
+.sub-list article small{display:block;color:#615b71;margin-top:5px}
+.sub-list article [role=alert]{color:#a12732}
+.sub-list article a{display:inline-block;margin:4px 8px;color:#6141c7}
+.sub-list [data-state]{background:#f0ebff;color:#492798;border-radius:30px;padding:6px 12px}
+.sub-list [data-state=open]{background:#fff0bd;color:#714800}
+.sub-list [data-state=paid]{background:#dff7ef;color:#03634c}
+.sub-list [data-state=late]{background:#ffe5e8;color:#8f1833}
+.sub-archive{margin-block:16px}

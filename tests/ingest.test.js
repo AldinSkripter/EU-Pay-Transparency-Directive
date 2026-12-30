@@ -1,7 +1,8 @@
+import {tenantSession} from './tenant-session.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { MemoryControlStore } from '../server/control-store.js';
 import { hashApiKey, validateRecords, LIMITS } from '../server/ingest.js';
@@ -18,7 +19,7 @@ async function boot(t) {
   const app = (path, cookie, body) => fetch(base + path, { method: body === undefined ? 'GET' : 'POST', headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   // The machine API deliberately sends no Origin and no cookie.
   const push = (path, key, { body, type = 'application/json', method = body === undefined ? 'GET' : 'POST' } = {}) => fetch(base + path, { method, headers: { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { 'Content-Type': type }) }, ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) });
-  const company = async (country, email) => { const r = await app('/auth/register', null, { email, password, companyName: `Firma ${country}`, country }); verifyAll(store); return r.headers.get('set-cookie').split(';')[0]; };
+  const company = async (country, email) => { const tenant=await tenantSession(store,country,email); const company_id=tenant.company.id;store.orders.set(company_id,{company_id,status:'active',plan:'growth'}); return tenant.cookie; };
   const createKey = async (cookie, label = 'Personio export') => { const r = await app('/integrations/keys', cookie, { label }); assert.equal(r.status, 201, await r.clone().text()); return r.json(); };
   return { store, control, app, push, company, createKey };
 }
@@ -139,6 +140,6 @@ test('a suspended company cannot deliver, and unverified accounts cannot create 
   const id = [...store.companies.keys()][0];
   await control.mutate(s => { s.suspended[id] = { reason: 'test', at: 'now', by: 'owner' }; });
   assert.equal((await push('/ingest/v1/ping', key)).status, 403);
-  const fresh = await app('/auth/register', null, { email: 'new@example.test', password, companyName: 'Neu', country: 'SI' });
+  const fresh = await app('/auth/register', null, { email: 'new@example.test', password, ...acceptance('DE',false),companyName: 'Neu', country: 'DE' });
   assert.equal((await app('/integrations/keys', fresh.headers.get('set-cookie').split(';')[0], { label: 'x' })).status, 403);
 });

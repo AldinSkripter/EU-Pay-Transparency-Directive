@@ -13,7 +13,7 @@ const snapshot=(audience,extra={})=>({id:'s1',reporting_year:2026,rows,audience,
 test('all seven Article 9(1) indicators are present with correct values',()=>{
   const items=article9(analyze(rows),{country:'DE',audience:'authority'}),by=Object.fromEntries(items.map(i=>[i.letter,i]));
   assert.deepEqual(items.map(i=>i.letter),letters);
-  assert.equal(by.a.values.hourly,Number(((110000/2000-(90000*8+10000*4)/8/2000)/(110000/2000)*100).toFixed(4)));
+  assert.equal(by.a.values.hourly,Number(((110000/2000-(90000*8+10000*4)/8/2000)/(110000/2000)*100).toFixed(6)));
   assert.equal(by.e.values.male_percent,100);assert.equal(by.e.values.female_percent,50);
   assert.equal(by.f.values.length,4);assert.equal(by.g.values[0].category,'Engineering');
   assert.match(by.c.reference,/Art\. 9\(1\)\(c\)/);

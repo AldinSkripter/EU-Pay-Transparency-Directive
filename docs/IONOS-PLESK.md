@@ -6,9 +6,9 @@ Kupljene domene su `equitensa.de`, `equitensa.at` i `equitensa.si`. Ovo je pripr
 
 - Node.js 22+ (preporučeno podržano LTS izdanje), PostgreSQL i Plesk TLS certifikat za svaku domenu.
 - Zaseban neprivilegirani OS korisnik i direktorij aplikacije; baza dostupna samo lokalno.
-- DNS zapise za `equitensa.de`, `equitensa.at` i `equitensa.si` usmjeriti na VPS; dodati `www` za svaku domenu. U Plesku glavna domena `equitensa.de` i aliasi `equitensa.at` i `equitensa.si` trebaju posluživati isti app. Isključiti preusmjeravanje aliasa na glavnu domenu kako bi se sačuvalo tržište i jezik prema hostu. `www` može preusmjeravati na apex iste države uz odgovarajući TLS certifikat.
+- DNS i TLS za equitensa.de, equitensa.at, equitensa.si i njihove www adrese trebaju voditi na aplikaciju uz očuvanje Host zaglavlja. AT i SI za GET i HEAD vraćaju 301 na https://equitensa.de bez parametara. Ostale metode su blokirane.
 - TLS, javni portovi 80/443; 3000 i PostgreSQL se ne otvaraju internetu.
-- Certifikati i točne APP_ORIGINS vrijednosti za sve tri domene. Ne koristiti wildcard prihvaćanje origin-a.
+- APP_ORIGINS uključuje samo njemačke adrese.
 
 Produkcijska env konfiguracija za kupljene domene; zamijeniti tajne:
 
@@ -27,9 +27,8 @@ MAIL_FROM=Equitensa <no-reply@equitensa.de>
 # Owner panel 2FA is mandatory in production unless this is set to false (not recommended: the panel holds the Stripe keys).
 # ADMIN_REQUIRE_MFA=true
 MARKET_DE_HOSTS=equitensa.de,www.equitensa.de
-MARKET_AT_HOSTS=equitensa.at,www.equitensa.at
-MARKET_SI_HOSTS=equitensa.si,www.equitensa.si
-APP_ORIGINS=https://equitensa.de,https://www.equitensa.de,https://equitensa.at,https://www.equitensa.at,https://equitensa.si,https://www.equitensa.si
+APP_ORIGINS=https://equitensa.de,https://www.equitensa.de
+EQUITENSA_ISSUER_TAX_ID=REPLACE_WITH_PRIVATE_STEUERNUMMER
 BILLING_ORIGIN=https://equitensa.de
 # Unicode font for PDF reports, install an appropriately licensed font on the VPS:
 PDF_FONT_PATH=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
@@ -78,7 +77,7 @@ Trenutno Express ne vjeruje proizvoljnim proxy zaglavljima: rate-limit za klijen
 
 ## Prihvatni test na VPS-u
 
-1. Sve tri HTTPS domene vraćaju ispravan X-Market-Country/X-Market-Locale, a nepoznati host vraća 421.
+1. Provjerite 301 za AT i SI, DE za njemačku domenu i 421 za nepoznati host.
 2. Registracija i prijava rade sa Secure/HttpOnly cookiejem. Nema demo rute u produkciji.
 3. Dvije tvrtke ne vide snimke niti izvještaje jedna druge, ni kad mijenjaju URL/host.
 4. CSV kreira snimku u PostgreSQL-u; loš uvoz ne mijenja prethodnu snimku.

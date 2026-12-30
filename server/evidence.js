@@ -1,3 +1,4 @@
+import {payCapacity,overCapacity} from './pay-capacity.js';
 import { obligation } from '../shared/plans.js';
 import { analyze } from './pay.js';
 import { readiness } from './workflow.js';
@@ -12,7 +13,7 @@ import { requestState, summarize, renderDocument, mimeFor } from './worker-right
 const text = {
   de: {
     title: 'Nachweis der Umsetzung der Transparenzpflichten', subtitle: 'Richtlinie (EU) 2023/970 · Artikel 4, 5, 6, 7, 9, 10 · Beweislast: Artikel 18 Absatz 2',
-    draft: 'Zusammenstellung der in Equitensa erfassten Angaben. Keine Rechtsberatung und keine behördliche Bestätigung.',
+    draft: 'Zusammenstellung der in Equitensa erfassten Angaben. Keine rechtliche Beratung und keine behördliche Bestätigung.',
     intro: 'Wenn ein Arbeitgeber die Pflichten aus den Artikeln 5, 6, 7, 9 und 10 nicht umgesetzt hat, muss er im Streitfall beweisen, dass keine Entgeltdiskriminierung vorlag (Art. 18 Abs. 2). Diese Übersicht hält fest, was erfasst wurde.',
     head: ['Pflicht', 'Stand', 'Nachweis'], done: 'Dokumentiert', partial: 'Teilweise', open: 'Offen', voluntary: 'Freiwillig',
     company: 'Unternehmen', country: 'Land', year: 'Bezugsjahr', headcount: 'Beschäftigte (bestätigt)', generated: 'Erstellt am',
@@ -48,9 +49,9 @@ const text = {
   },
 };
 
-export async function evidenceDocument(store, company, year, today = new Date().toISOString().slice(0, 10)) {
+export async function evidenceDocument(store, company, year, today = new Date().toISOString().slice(0, 10), snapshot = undefined) {
   const language = reportLanguage(company.country), t = text[language];
-  const snapshot = await store.latestSnapshot(company.id, year);
+  if(snapshot===undefined)snapshot = await store.latestSnapshot(company.id, year);
   const analysis = snapshot ? analyze(snapshot.rows, { suppress: false }) : null;
   let workflow = snapshot ? await store.getWorkflow(company.id, year) : {};
   if (!snapshot || workflow.snapshotId !== snapshot.id) workflow = {};
@@ -102,7 +103,11 @@ export function evidenceRoutes(app, { store, yearValue }) {
     if (!['json', 'txt', 'html', 'pdf'].includes(format)) return res.status(400).json({ error: 'INVALID_FORMAT' });
     let year;
     try { year = yearValue(req.query.year); } catch { return res.status(400).json({ error: 'INVALID_YEAR' }); }
-    const company = req.session.company, doc = await evidenceDocument(store, company, year);
+    const company=req.session.company,snapshot=await store.latestSnapshot(company.id,year);
+    const {limit}=await payCapacity(store,company.id);
+    if(snapshot&&overCapacity(limit,snapshot,await store.getWorkflow(company.id,year)))
+      return res.status(402).json({error:'PLAN_EMPLOYEE_LIMIT',limit});
+    const doc=await evidenceDocument(store,company,year,undefined,snapshot);
     await store.audit(company.id, 'evidence_exported', { year, format, user_id: req.session.user.id });
     if (format === 'json') return res.json({ evidence: doc.data });
     const output = await renderDocument(doc, format, company, `${doc.title} ${company.country} ${year}`);

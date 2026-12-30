@@ -1,15 +1,16 @@
+import { legalAdminRoutes } from './legal-pages.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { randomBytes } from 'node:crypto';
 import { hashPassword, verifyPassword, hashToken } from './auth.js';
 import { ownerToken, ownerCookie, loginOwner, publicOwner, addOwner, completeOwnerSetup, revokeOwnerSessions, mfaSecret, verifyTotp } from './owner-auth.js';
 import { controlAudit } from './control-store.js';
-import { paymentDefaults, paymentView, paymentDraft, verifyPayment } from './payment-config.js';
+import { annualPrices, paymentDefaults, paymentView, paymentDraft, verifyPayment } from './payment-config.js';
 import { plans } from './billing.js';
 import { googleAdminRoutes } from './google-config.js';
 import { emailAdminRoutes } from './email-platform.js';
 
-export function adminRoutes(app,{control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa=secure}) {
+export function adminRoutes(app,{ledger,control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa=secure}) {
   const router=express.Router();
   const loginLimit=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:'draft-8',legacyHeaders:false});
   const checkedOwner=async(req,res,next)=>{
@@ -68,6 +69,8 @@ export function adminRoutes(app,{control,store,billing,demo,secure,stripeFetch,e
   router.use((req,res,next)=>requireMfa&&!req.owner.mfaSecret?res.status(403).json({error:'OWNER_MFA_REQUIRED'}):next());
   googleAdminRoutes(router,{control,demo,editable});
   if(emailPlatform)emailAdminRoutes(router,{platform:emailPlatform,control,editable,demo});
+  ledger?.admin(router,editable);
+  legalAdminRoutes(router, control, editable);
   router.get('/overview',async(req,res)=>{
     const [state,overview]=await Promise.all([control.read(),store.adminOverview()]);
     const settings=state.settings||paymentDefaults(billing,demo);
@@ -100,12 +103,12 @@ export function adminRoutes(app,{control,store,billing,demo,secure,stripeFetch,e
     if(req.body.revision!==s.revision)return res.status(409).json({error:'SETTINGS_CHANGED'});
     const draft=paymentDraft(req.body,s.settings||paymentDefaults(billing,demo),secure,demo),verified=await verifyPayment(draft,stripeFetch);
     const existing=s.settings||paymentDefaults(billing,demo),overview=await store.adminOverview();
-    if(overview.stripeOrders>0 && ((draft.mode!=='disabled' && draft.mode!==(existing.stripeMode||existing.mode)) || (verified.account && existing.account && verified.account.id!==existing.account.id) || (!existing.account && draft.secretKey!==existing.secretKey) || JSON.stringify(existing.prices)!==JSON.stringify(draft.prices)))throw new Error('STRIPE_ACCOUNT_LOCKED');
+    if(overview.stripeOrders>0 && ((draft.mode!=='disabled' && draft.mode!==(existing.stripeMode||existing.mode)) || (verified.account && existing.account && verified.account.id!==existing.account.id) || (!existing.account && draft.secretKey!==existing.secretKey) || JSON.stringify(annualPrices(existing.prices))!==JSON.stringify(draft.prices)))throw new Error('STRIPE_ACCOUNT_LOCKED');
     const result=await control.mutate(state=>{
       if(req.body.revision!==state.revision)throw new Error('SETTINGS_CHANGED');
       const previous=state.settings||paymentDefaults(billing,demo);
       // Explicit secret rotation keeps the previous signing secret for 24 hours.
-      if(previous.mode.startsWith('stripe_') && (previous.mode!==draft.mode || previous.secretKey!==draft.secretKey || previous.webhookSecret!==draft.webhookSecret || JSON.stringify(previous.prices)!==JSON.stringify(draft.prices)) && req.body.confirmRotation!==true)throw new Error('ROTATION_CONFIRMATION_REQUIRED');
+      if(previous.mode.startsWith('stripe_') && (previous.mode!==draft.mode || previous.secretKey!==draft.secretKey || previous.webhookSecret!==draft.webhookSecret || JSON.stringify(annualPrices(previous.prices))!==JSON.stringify(draft.prices)) && req.body.confirmRotation!==true)throw new Error('ROTATION_CONFIRMATION_REQUIRED');
       state.settings={...draft,...verified,stripeMode:draft.mode.startsWith('stripe_')?draft.mode:previous.stripeMode||previous.mode,account:verified.account||previous.account||null};state.revision++;
       if(previous.webhookSecret && previous.webhookSecret!==draft.webhookSecret)state.settings.previousWebhooks=[...(previous.previousWebhooks||[]).filter(s=>s.expiresAt>Date.now()),{secret:previous.webhookSecret,expiresAt:Date.now()+86400_000}];
       if(previous.webhookSecret!==draft.webhookSecret || previous.mode!==draft.mode)state.lastWebhook=null;

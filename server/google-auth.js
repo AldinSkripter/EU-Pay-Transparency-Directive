@@ -1,15 +1,16 @@
+import {plans} from '../shared/plans.js';
+import {consent} from './consent.js';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {createRemoteJWKSet,jwtVerify,customFetch} from 'jose';
 import {hashToken,verifyPassword,establishSession,sessionToken} from './auth.js';
 import {defaultGoogle,googleForRequest} from './google-config.js';
-import {markets} from './market.js';
 
 const random=()=>randomBytes(32).toString('hex');
 const cookieName='equitensa_google';
 const cookieOptions=secure=>({httpOnly:true,secure,sameSite:'lax',path:'/api/auth/google',maxAge:600_000});
 function browserToken(req){return (req.get('cookie')||'').split(';').map(v=>v.trim()).find(v=>v.startsWith(cookieName+'='))?.slice(cookieName.length+1)||'';}
 function binding(req){return hashToken(browserToken(req));}
-export function googleRoutes(app,{store,control,secure,authLimit,googleFetch=fetch,onNewAccount}) {
+export function googleRoutes(app,{demo,store,control,secure,authLimit,googleFetch=fetch,onNewAccount}) {
   const jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'),{[customFetch]:googleFetch,timeoutDuration:10_000});
   const config=async()=>((await control.read()).google||defaultGoogle());
   const valid=async(req,flow)=>{
@@ -26,8 +27,8 @@ export function googleRoutes(app,{store,control,secure,authLimit,googleFetch=fet
   app.post('/api/auth/google/start',authLimit,async(req,res)=>{
     const current=await config(),redirectUri=googleForRequest(current,req,secure);
     if(!redirectUri)return res.status(409).json({error:'GOOGLE_UNAVAILABLE'});
-    const {intent='login',plan='prepare',interval='annual',country=req.marketContext.country}=req.body;
-    if(!['login','signup'].includes(intent)||!['prepare','growth','scale'].includes(plan)||!['monthly','annual'].includes(interval)||!markets[country])return res.status(400).json({error:'INVALID_REGISTRATION'});
+    const {intent='login',plan='starter',interval='annual',country=req.marketContext.country}=req.body;
+    if(!['login','signup'].includes(intent)||!plans.some(p=>p.id===plan)||interval!=='annual'||country!=='DE')return res.status(400).json({error:'INVALID_REGISTRATION'});
     const state=random(),browser=random(),nonce=random(),verifier=randomBytes(32).toString('base64url');
     await store.saveAuthFlow(hashToken(state),hashToken(browser),{type:'authorization',revision:current.revision,redirectUri,nonce,verifier,intent,plan,interval,country});
     res.cookie(cookieName,browser,cookieOptions(secure));
@@ -80,7 +81,7 @@ export function googleRoutes(app,{store,control,secure,authLimit,googleFetch=fet
         if(req.body.link!==true || typeof req.body.password!=='string' || req.body.password.length>128 || !await verifyPassword(req.body.password,existing.password_hash))return res.status(401).json({error:'GOOGLE_LINK_PASSWORD_REQUIRED'});
         if(existing.google_sub && existing.google_sub!==flow.sub)return res.status(409).json({error:'GOOGLE_IDENTITY_EXISTS'});
         if((await control.read()).suspended[existing.company_id])return res.status(403).json({error:'COMPANY_SUSPENDED'});
-      }else if(typeof req.body.companyName!=='string' || !req.body.companyName.trim() || req.body.companyName.length>255 || !markets[req.body.country])return res.status(400).json({error:'INVALID_REGISTRATION'});
+      }else if(typeof req.body.companyName!=='string' || !req.body.companyName.trim() || req.body.companyName.length>255 || req.body.country!=='DE')return res.status(400).json({error:'INVALID_REGISTRATION'});
       await valid(req,flow);
       if(!await store.authFlow(hashToken(browserToken(req)),binding(req),true))throw new Error('GOOGLE_FLOW_EXPIRED');
       let user=existing;
@@ -88,7 +89,8 @@ export function googleRoutes(app,{store,control,secure,authLimit,googleFetch=fet
       else {
         const company={id:randomUUID(),name:req.body.companyName.trim(),country:req.body.country};
         user={id:randomUUID(),company_id:company.id,email:flow.email,password_hash:null,google_sub:flow.sub,role:'hr_manager',email_verified_at:new Date()};
-        await store.createAccount(company,user);
+        const receipt=await consent(req,res,control,demo,company,user,'google');if(!receipt)return;
+        await store.createAccount(company,user,receipt);
         await onNewAccount?.(user,req.get('origin'));
       }
       const old=sessionToken(req);if(old)await store.deleteSession(hashToken(old));

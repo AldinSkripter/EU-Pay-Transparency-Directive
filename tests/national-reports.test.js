@@ -1,3 +1,4 @@
+import {tenantSession} from './tenant-session.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -5,7 +6,7 @@ import { germanSupplement, austrianSupplement, nationalDocument } from '../serve
 import { normalizeEmployee } from '../server/pay.js';
 import { renderText } from '../server/document-render.js';
 import { MemoryStore } from '../server/store.js';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { verifyAll } from './helpers.js';
 
 const secret = 'test-secret-national-report';
@@ -59,8 +60,7 @@ test('national report API enforces authentication, company jurisdiction, snapsho
   const base = `http://127.0.0.1:${server.address().port}/api`;
   const request = (path, cookie, body) => fetch(base + path, { method: body === undefined ? 'GET' : 'POST', headers: { Origin: 'http://localhost:3000', ...(cookie ? { Cookie: cookie } : {}), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const register = async country => {
-    const response = await request('/auth/register', null, { email: `${country}@national.example`, password: 'correct-horse-123', companyName: `Firma ${country}`, country });
-    verifyAll(store); return response.headers.get('set-cookie').split(';')[0];
+    const tenant=await tenantSession(store,country); return tenant.cookie;
   };
   assert.equal((await request('/national-report')).status, 401);
   const cookies = {};
@@ -81,6 +81,8 @@ test('national report API enforces authentication, company jurisdiction, snapsho
     const html = await response.text(); assert.match(html, /lang="de"/);
     assert.ok(html.includes(country === 'DE' ? 'Mentoring' : '33.900'));
     const pdf = await request('/national-report/document', cookies[country], { format: 'pdf', year: 2026 });
+    assert.ok(pdf.headers.get('x-report-id'));
+    assert.equal(pdf.headers.get('x-report-methodology'),'EU-2023-970-Baseline-v1.0');
     assert.equal(pdf.status, 200); assert.equal(Buffer.from(await pdf.arrayBuffer()).subarray(0, 5).toString(), '%PDF-');
   }
   assert.equal((await (await request('/national-report?year=2026', cookies.SI)).json()).document, null);

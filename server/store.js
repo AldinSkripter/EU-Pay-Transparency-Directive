@@ -1,3 +1,5 @@
+import {recordAcceptance} from './consent.js';
+import {protect} from './finance-final.js';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 
@@ -16,11 +18,12 @@ export class MemoryStore {
   async closeIngestBatch(companyId,id,status) {const row=this.ingestBatches.get(id);if(!row||row.company_id!==companyId||row.status!=='pending')return false;row.status=status;row.closed_at=new Date().toISOString();row.payload='';return true;}
   async countPendingBatches(companyId) {return [...this.ingestBatches.values()].filter(b=>b.company_id===companyId&&b.status==='pending').length;}
   async expireIngestBatches(olderThan) {let n=0;for(const row of this.ingestBatches.values())if(row.status==='pending'&&row.created_at<olderThan){row.status='discarded';row.payload='';n++;}return n;}
+  async deleteCompanyDocument(companyId,kind){this.companyDocuments.delete(companyId+':'+kind);}
   async companyDocument(companyId,kind) {return structuredClone(this.companyDocuments.get(`${companyId}:${kind}`)||null);}
   async saveCompanyDocument(companyId,kind,document) {this.companyDocuments.set(`${companyId}:${kind}`,structuredClone(document));}
   async mutateFinance(companyId,initial,change) {
     const key=`${companyId}:finance_v1`,state=structuredClone(this.companyDocuments.get(key)||initial);
-    const result=change(state); // Synchronous: no interleaving between reading and committing.
+    const prior=structuredClone(state),result=change(state);protect(prior,state); // Synchronous: no interleaving between reading and committing.
     this.companyDocuments.set(key,structuredClone(state));return structuredClone(result);
   }
   async listInfoRequests(companyId) {return structuredClone([...this.infoRequests.values()].filter(r=>r.company_id===companyId).sort((a,b)=>a.due_on.localeCompare(b.due_on)||a.created_at.localeCompare(b.created_at)));}
@@ -67,6 +70,7 @@ export class MemoryStore {
     if(o&&o.status==='sandbox_active'&&c?.cancelAt&&Date.parse(c.cancelAt)<=Date.now())o.status='cancelled';
     return o;
   }
+  async invoiceOrder(subscription){return [...this.orders.values()].find(o=>o.provider_subscription===subscription);}
   async order(id) { return this.orders.get(id)||null; }
   async adminCompanyExists(id) { return this.companies.has(id); }
   async retireTestOrders() {let count=0;for(const order of this.orders.values())if(order.mode==='stripe' && order.stripe_environment==='test' && order.status!=='test_retired'){order.status='test_retired';count++;}return count;}
@@ -85,13 +89,13 @@ export class MemoryStore {
     if (this.billingEvents.has(eventId)) return true;
     this.billingEvents.add(eventId);
     if(order.status==='test_retired')return true;
-    if ((update.created || 0) >= order.event_created) Object.assign(order,{status:update.status,event_created:update.created || 0,...(update.subscription?{provider_subscription:update.subscription}:{}),...(update.plan?{plan:update.plan,interval:update.interval}:{})});
+    if ((update.created || 0) >= order.event_created) Object.assign(order,{status:update.status,invoice_due:update.due??order.invoice_due,event_created:update.created || 0,...(update.subscription?{provider_subscription:update.subscription}:{}),...(update.plan?{plan:update.plan,interval:update.interval}:{})});
     return true;
   }
-  async createAccount(company, user) {
+  async createAccount(company, user, receipt) {
     if ([...this.users.values()].some(u => u.email === user.email)) throw new Error('EMAIL_EXISTS');
     if(user.google_sub && [...this.users.values()].some(u=>u.google_sub===user.google_sub))throw new Error('GOOGLE_IDENTITY_EXISTS');
-    this.companies.set(company.id, company); this.users.set(user.id, user);
+    if(receipt)recordAcceptance(this,receipt);this.companies.set(company.id, company); this.users.set(user.id, user);
   }
   authFlows = new Map();
   async saveAuthFlow(token, binding, document) {
@@ -160,6 +164,7 @@ export class PostgresStore {
   async closeIngestBatch(companyId,id,status) {return (await this.pool.query("UPDATE ingest_batches SET status=$3,closed_at=now(),payload='' WHERE company_id=$1 AND id=$2 AND status='pending'",[companyId,id,status])).rowCount>0;}
   async countPendingBatches(companyId) {return (await this.pool.query("SELECT count(*)::int AS n FROM ingest_batches WHERE company_id=$1 AND status='pending'",[companyId])).rows[0].n;}
   async expireIngestBatches(olderThan) {return (await this.pool.query("UPDATE ingest_batches SET status='discarded',closed_at=now(),payload='' WHERE status='pending' AND created_at<$1",[olderThan])).rowCount;}
+  async deleteCompanyDocument(companyId,kind){await this.pool.query('DELETE FROM company_documents WHERE company_id=$1 AND kind=$2',[companyId,kind]);}
   async companyDocument(companyId,kind) {return (await this.pool.query('SELECT document FROM company_documents WHERE company_id=$1 AND kind=$2',[companyId,kind])).rows[0]?.document||null;}
   async saveCompanyDocument(companyId,kind,document) {await this.pool.query('INSERT INTO company_documents(company_id,kind,document) VALUES($1,$2,$3) ON CONFLICT(company_id,kind) DO UPDATE SET document=$3,updated_at=now()',[companyId,kind,JSON.stringify(document)]);}
   async mutateFinance(companyId,initial,change) {
@@ -168,7 +173,7 @@ export class PostgresStore {
       await client.query('BEGIN');
       await client.query("INSERT INTO company_documents(company_id,kind,document) VALUES($1,'finance_v1',$2) ON CONFLICT DO NOTHING",[companyId,JSON.stringify(initial)]);
       const row=(await client.query("SELECT document FROM company_documents WHERE company_id=$1 AND kind='finance_v1' FOR UPDATE",[companyId])).rows[0];
-      const state=row.document,result=change(state);
+      const state=row.document,prior=structuredClone(state),result=change(state);protect(prior,state);
       await client.query("UPDATE company_documents SET document=$2,updated_at=now() WHERE company_id=$1 AND kind='finance_v1'",[companyId,JSON.stringify(state)]);
       await client.query('COMMIT');return result;
     }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
@@ -218,6 +223,7 @@ export class PostgresStore {
   async createOrder(o) { await this.pool.query('INSERT INTO billing_orders(id,company_id,plan,mode,status,interval,stripe_environment) VALUES($1,$2,$3,$4,$5,$6,$7)',[o.id,o.company_id,o.plan,o.mode,o.status,o.interval,o.stripe_environment||null]); }
   async linkOrder(id, session) { await this.pool.query('UPDATE billing_orders SET provider_session=$2 WHERE id=$1',[id,session]); }
   async activeOrder(companyId) { return (await this.pool.query("SELECT * FROM billing_orders WHERE company_id=$1 AND status <> 'pending' ORDER BY created_at DESC LIMIT 1",[companyId])).rows[0] || null; }
+  async invoiceOrder(subscription){return (await this.pool.query('SELECT * FROM billing_orders WHERE provider_subscription=$1',[subscription])).rows[0];}
   async order(id) { return (await this.pool.query('SELECT * FROM billing_orders WHERE id=$1',[id])).rows[0]||null; }
   async adminCompanyExists(id) { return !!(await this.pool.query('SELECT id FROM companies WHERE id=$1',[id])).rowCount; }
   async retireTestOrders() {return (await this.pool.query("UPDATE billing_orders SET status='test_retired' WHERE mode='stripe' AND stripe_environment='test' AND status<>'test_retired'")).rowCount;}
@@ -247,16 +253,17 @@ export class PostgresStore {
       const o=(await client.query(`SELECT * FROM billing_orders WHERE ${filter} FOR UPDATE`,values)).rows[0];
       if (!o) { await client.query('ROLLBACK'); return false; }
       const event=await client.query('INSERT INTO billing_events(id) VALUES($1) ON CONFLICT DO NOTHING RETURNING id',[eventId]);
-      if (event.rowCount && o.status!=='test_retired' && (u.created || 0) >= Number(o.event_created)) await client.query('UPDATE billing_orders SET status=$2,provider_subscription=COALESCE($3,provider_subscription),event_created=$4,plan=COALESCE($5,plan),interval=COALESCE($6,interval) WHERE id=$1',[o.id,u.status,u.subscription || null,u.created || 0,u.plan || null,u.interval || null]);
+      if (event.rowCount && o.status!=='test_retired' && (u.created || 0) >= Number(o.event_created)) await client.query('UPDATE billing_orders SET status=$2,provider_subscription=COALESCE($3,provider_subscription),event_created=$4,plan=COALESCE($5,plan),interval=COALESCE($6,interval),invoice_due=COALESCE($7,invoice_due) WHERE id=$1',[o.id,u.status,u.subscription || null,u.created || 0,u.plan || null,u.interval || null,u.due??null]);
       await client.query('COMMIT'); return true;
     } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
   }
-  async createAccount(company, user) {
+  async createAccount(company, user, receipt) {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('INSERT INTO companies(id,name,country) VALUES($1,$2,$3)', [company.id, company.name, company.country]);
       await client.query('INSERT INTO users(id,company_id,email,password_hash,google_sub,email_verified_at) VALUES($1,$2,$3,$4,$5,$6)', [user.id, company.id, user.email, user.password_hash,user.google_sub||null,user.email_verified_at||null]);
+      if(receipt)await recordAcceptance(client,receipt);
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); if (error.code === '23505') throw new Error('EMAIL_EXISTS'); throw error; }
     finally { client.release(); }
@@ -318,6 +325,13 @@ export class PostgresStore {
     const rows = (await this.pool.query('SELECT anonymized_id,gender,job_title,worker_category,job_category_kv,base_annual,bonuses_annual,paid_hours_annual,hours_per_week,base_hourly,variable_hourly,total_hourly,fte_hourly_rate FROM employees WHERE company_id=$1 AND snapshot_id=$2 ORDER BY anonymized_id', [companyId, snapshot.id])).rows;
     const numeric = ['base_annual','bonuses_annual','paid_hours_annual','hours_per_week','base_hourly','variable_hourly','total_hourly','fte_hourly_rate'];
     snapshot.rows = rows.map(row => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, numeric.includes(key) ? Number(value) : value])));
+    // PostgreSQL stores derived rates to eight places. Rebuild them from source
+    // values so that rounding in storage cannot move a threshold or quartile.
+    for(const r of snapshot.rows){
+      r.base_hourly=r.base_annual/r.paid_hours_annual;
+      r.variable_hourly=r.bonuses_annual/r.paid_hours_annual;
+      r.total_hourly=(r.base_annual+r.bonuses_annual)/r.paid_hours_annual;
+    }
     return snapshot;
   }
   async audit(companyId, action, metadata) { await this.pool.query('INSERT INTO audit_events(company_id,action,metadata) VALUES($1,$2,$3)', [companyId, action, JSON.stringify(metadata)]); }

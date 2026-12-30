@@ -3,3 +3,7 @@
 .regional-sites a {display:flex;flex-direction:column;gap:3px;padding:10px 16px;border:1px solid #e1d9ee;border-radius:12px;text-decoration:none;color:#34234d;background:white;font-weight:600}
 .regional-sites a small {color:#6b5d7b;font-size:12px;font-weight:400}
 .regional-sites a:hover,.regional-sites a:focus-visible {border-color:#7451f8;background:#f0eaff;outline:2px solid #7451f8;outline-offset:2px}
+.eq-legal-links {grid-column:1/-1;display:flex;justify-content:center;align-items:center;gap:6px 24px;flex-wrap:wrap;border-top:1px solid #e4deee;padding:16px 12px}
+.eq-legal-links a {color:#503899;font-size:14px;font-weight:600;line-height:1.5;padding:8px 0;text-underline-offset:4px}
+.eq-legal-links a:hover,.eq-legal-links a:focus-visible {color:#382078;text-decoration:underline}
+.public-footer .eq-legal-links {justify-content:flex-start;padding:12px 0 0}

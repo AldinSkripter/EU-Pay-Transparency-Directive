@@ -1,3 +1,5 @@
+import {InvoiceAdmin} from './SubscriptionInvoices';
+import LegalSettings from './LegalSettings';
 import EmailSettings from './EmailSettings';
 import React,{useEffect,useMemo,useState,useRef} from 'react';
 import {LayoutDashboard,Building2,CreditCard,Users,ScrollText,ShieldCheck,ArrowUpRight,Search,LogOut,Menu,X,KeyRound,RefreshCw,CheckCircle2,Languages} from 'lucide-react';
@@ -6,7 +8,7 @@ import './admin.css';
 import GoogleSettings from './GoogleSettings';
 import {AdminLang,useAdminLang,initialLang,saveLang,makeT,errorMessages,fallbackError} from './admin-i18n';
 
-const icons={email:KeyRound,overview:LayoutDashboard,companies:Building2,payments:CreditCard,authentication:KeyRound,owners:Users,security:ShieldCheck,audit:ScrollText};
+const icons={invoicing:CreditCard,legal:ScrollText,email:KeyRound,overview:LayoutDashboard,companies:Building2,payments:CreditCard,authentication:KeyRound,owners:Users,security:ShieldCheck,audit:ScrollText};
 const pages=Object.keys(icons);
 
 export default function Admin() {
@@ -34,8 +36,8 @@ function AdminApp() {
   const [data,setData]=useState(null),[query,setQuery]=useState(''),[pagination,setPagination]=useState(1),[refresh,setRefresh]=useState(0);
   const [setupToken]=useState(()=>new URLSearchParams(location.hash.slice(1)).get('setup')||'');
   const [mfaChallenge,setMfaChallenge]=useState(false);
-  const labels={email:t('Email and templates'),overview:t('Platform overview'),companies:t('Companies & access'),payments:t('Stripe & billing'),authentication:t('Google sign-in'),owners:t('Owners & team'),security:t('Account security'),audit:t('Change log')};
-  const descriptions={email:t('Manage email delivery, country templates and the local test inbox.'),overview:t('Your companies, subscriptions and operations in one place.'),payments:t('Connect Stripe, check prices and manage billing.'),authentication:t('Allow customers to register and sign in with a Google account.'),companies:t('Review companies and manage access to the platform.'),owners:t('Owner accounts are separate from customer users.'),security:t('Protect the owner account and prepare recovery codes.'),audit:t('See who changed settings and access.')};
+  const labels={invoicing:t('Billing, e-invoicing & email templates'),legal:t('Legal pages'),email:t('Email and templates'),overview:t('Platform overview'),companies:t('Companies & access'),payments:t('Stripe & billing'),authentication:t('Google sign-in'),owners:t('Owners & team'),security:t('Account security'),audit:t('Change log')};
+  const descriptions={invoicing:'Equitensa Pay · Finance · Deutschland',legal:t('Manage public documents separately for each country.'),email:t('Manage email delivery, country templates and the local test inbox.'),overview:t('Your companies, subscriptions and operations in one place.'),payments:t('Connect Stripe, check prices and manage billing.'),authentication:t('Allow customers to register and sign in with a Google account.'),companies:t('Review companies and manage access to the platform.'),owners:t('Owner accounts are separate from customer users.'),security:t('Protect the owner account and prepare recovery codes.'),audit:t('See who changed settings and access.')};
   useEffect(()=>{if(setupToken)history.replaceState({},'','/admin');},[]);
   const loadSession=async()=>{const result=await api('/admin/me');setSession(result);if(result.mfaRequired)setPage('security');return result;};
   useEffect(()=>{let live=true;Promise.all([api('/admin/auth/status'),api('/admin/me').catch(e=>{if(e.message==='OWNER_AUTH_REQUIRED')return null;throw e;})]).then(([status,me])=>{if(live){setStatus(status);setSession(me);if(me?.mfaRequired)setPage('security');}}).catch(e=>{if(live)setError(e);});return()=>{live=false;};},[]);
@@ -55,7 +57,7 @@ function AdminApp() {
   if(!session)return <div className="admin-login">
     <div className="admin-home"><Logo onClick={()=>location.assign('/')}/><LanguageSwitch/></div>
     <div className="admin-login-grid">
-      <section className="admin-login-copy"><Tag tone="violet"><ShieldCheck size={14}/>EQUITENSA CONTROL</Tag><h1>{t('Your platform.')}<br/><em>{t('A clear view.')}</em></h1><p>{t('Manage billing, company access and your team from one owner panel.')}</p><div className="admin-login-points"><span><CreditCard size={18}/>{t('Stripe and packages')}</span><span><Building2 size={18}/>{t('Companies in three markets')}</span><span><ShieldCheck size={18}/>{t('Separate owner access')}</span></div><a href="/">{t('Open the public site')} <ArrowUpRight size={14}/></a></section>
+      <section className="admin-login-copy"><Tag tone="violet"><ShieldCheck size={14}/>EQUITENSA CONTROL</Tag><h1>{t('Your platform.')}<br/><em>{t('A clear view.')}</em></h1><p>{t('Manage billing, company access and your team from one owner panel.')}</p><div className="admin-login-points"><span><CreditCard size={18}/>{t('Stripe and packages')}</span><span><Building2 size={18}/>{t('Companies in three markets')}</span><span><ShieldCheck size={18}/>{t('Separate owner access')}</span></div><a href="/?home=1">{t('Home')} <ArrowUpRight size={14}/></a></section>
       <section className="panel admin-login-form"><span className="eyebrow">OWNER ACCESS</span><h2>{status.initialized?t('Owner sign-in'):t('Set up the owner account')}</h2><p>{status.initialized?t('Use an owner account; customer sign-in is separate.'):t('The first owner is set up with a one-time link from the server.')}</p>
         {error&&<Notice tone="error">{adminError(error)}</Notice>}
         {!status.initialized&&!setupToken?<Notice>{t('On the server run')} <code>npm run admin:setup</code> {t('and open the one-time link it prints. The link is valid for 30 minutes.')}</Notice>
@@ -74,25 +76,27 @@ function AdminApp() {
   return <div className="admin-shell">
     {mobile&&<button className="admin-overlay" aria-label={t('Close menu')} onClick={()=>setMobile(false)}/>}
     <aside className={`admin-sidebar ${mobile?'open':''}`}><Logo onClick={()=>go('overview')}/><span className="admin-label">PLATFORM CONTROL</span>
-      <nav>{pages.map(id=>{const Icon=icons[id];return <button key={id} className={page===id?'selected':''} disabled={session.mfaRequired&&id!=='security'} onClick={()=>go(id)}><Icon size={18}/>{labels[id]}</button>;})}</nav>
-      <div className="admin-sidebar-bottom"><Tag tone="violet">{session.demo?t('LOCAL ENVIRONMENT'):t('PRODUCTION')}</Tag><strong>{owner.email}</strong><small>{canWrite?t('Owner · full access'):t('Auditor · read only')}</small><LanguageSwitch/><button onClick={logout}><LogOut size={16}/>{t('Sign out')}</button><a href="/">{t('Public site')} <ArrowUpRight size={14}/></a></div>
+      <nav>{pages.filter(id=>id!=='invoicing'||canWrite).map(id=>{const Icon=icons[id];return <button key={id} className={page===id?'selected':''} disabled={session.mfaRequired&&id!=='security'} onClick={()=>go(id)}><Icon size={18}/>{labels[id]}</button>;})}</nav>
+      <div className="admin-sidebar-bottom"><Tag tone="violet">{session.demo?t('LOCAL ENVIRONMENT'):t('PRODUCTION')}</Tag><strong>{owner.email}</strong><small>{canWrite?t('Owner · full access'):t('Auditor · read only')}</small><LanguageSwitch/><button onClick={logout}><LogOut size={16}/>{t('Sign out')}</button><a href="/?home=1">{t('Home')} <ArrowUpRight size={14}/></a></div>
     </aside>
     <div className="admin-main">
       <header className="admin-topbar"><div><button className="admin-menu" onClick={()=>setMobile(!mobile)} aria-label={t('Menu')}>{mobile?<X/>:<Menu/>}</button><span>Equitensa <i>/</i> <strong>{labels[page]}</strong></span></div><span className="admin-secure"><ShieldCheck size={15}/>{owner.mfa?t('2FA on'):t('Owner access')}</span></header>
       <main className="admin-content">
-        <div className="admin-page-heading"><div><span className="eyebrow">EQUITENSA / DE · AT · SI</span><h1>{labels[page]}</h1><p>{descriptions[page]}</p></div>{page!=='security'&&<Button secondary onClick={reload} busy={busy}><RefreshCw size={15}/>{t('Refresh')}</Button>}</div>
+        <div className="admin-page-heading"><div><span className="eyebrow">EQUITENSA / Deutschland</span><h1>{labels[page]}</h1><p>{descriptions[page]}</p></div>{page!=='security'&&<Button secondary onClick={reload} busy={busy}><RefreshCw size={15}/>{t('Refresh')}</Button>}</div>
         {error&&<Notice tone="error">{adminError(error)}</Notice>}
         {notice&&<Notice>{notice}</Notice>}
         {session.mfaRequired&&<Notice>{t('In production, turn on two-factor sign-in first. Then sign in again.')}</Notice>}
         {page==='security'?<Security owner={owner} required={session.mfaRequired} busy={busy} perform={perform} onLogout={()=>setSession(null)} setNotice={setNotice}/>
         :!data?<div className="panel admin-loading">{t('Loading overview…')}</div>
+        :page==='invoicing'?<InvoiceAdmin data={data} busy={busy} perform={perform} canWrite={canWrite} onSaved={setData}/>
+        :page==='legal'?<LegalSettings data={data} busy={busy} perform={perform} canWrite={canWrite} onSaved={setData}/>
         :page==='overview'?<Overview data={data} go={go}/>
         :page==='payments'?<Payments key={data.revision} data={data} busy={busy} perform={perform} canWrite={canWrite} demo={session.demo} onSaved={result=>{setData(result);setNotice(t('Settings saved and used immediately for new payments.'));reload();}} setNotice={setNotice}/>
         :page==='email'?<EmailSettings key={data.revision} data={data} canWrite={canWrite} busy={busy} perform={perform} onSaved={result=>{setData(result);setNotice(t('Email settings saved. New emails use this configuration.'));reload();}}/>:page==='authentication'?<GoogleSettings key={data.revision} data={data} demo={session.demo} canWrite={canWrite} busy={busy} perform={perform} onSaved={result=>{setData(result);setNotice(t('Google settings saved. Check sign-in on every domain.'));reload();}}/>
         :page==='companies'?<Companies error={error} data={data} query={query} setQuery={v=>{setQuery(v);setPagination(1);}} page={pagination} setPage={setPagination} canWrite={canWrite} busy={busy} perform={perform} reload={reload}/>
         :page==='owners'?<Owners data={data} canWrite={canWrite} busy={busy} perform={perform} reload={reload}/>
         :<Audit data={data} page={pagination} setPage={setPagination}/>}
-        <footer className="admin-footer">{t('Equitensa Control · Billing settings, owners and access · DE / AT / SI')}</footer>
+        <footer className="admin-footer">{t('Equitensa Control · Billing settings, owners and access · Deutschland')}</footer>
       </main>
     </div>
   </div>;
@@ -104,7 +108,7 @@ function Overview({data,go}) {
   // Only live subscriptions contribute to the monthly estimate.
   const monthly=active.filter(o=>o.mode==='stripe'&&o.stripe_environment==='live').reduce((n,o)=>{const p=plans.find(p=>p.id===o.plan);return n+(p?(o.interval==='annual'?p.annual/12:p.monthly)*o.count:0);},0);
   const stats=[[t('Companies'),data.companies,Building2],[t('Customer users'),data.users,Users],[t('Active subscriptions'),active.reduce((n,o)=>n+o.count,0),CreditCard],[t('Report snapshots'),data.snapshots,ScrollText]];
-  const markets=[['DE',t('Germany'),'equitensa.de'],['AT',t('Austria'),'equitensa.at'],['SI',t('Slovenia'),'equitensa.si']];
+  const markets=[['DE',t('Germany'),'equitensa.de']];
   return <>
     <div className="admin-stat-grid">{stats.map(([label,value,Icon])=><article className="panel admin-stat" key={label}><div>{label}<Icon size={19}/></div><strong>{number(value)}</strong></article>)}</div>
     <div className="admin-overview-grid">
@@ -127,23 +131,23 @@ function Payments({data,busy,perform,canWrite,demo,onSaved,setNotice}) {
           <label className="field"><span>{t('Billing mode')}</span><select value={draft.mode} onChange={e=>edit('mode',e.target.value)}><option value="disabled">{t('Off · no new payments')}</option>{demo&&<option value="sandbox">{t('Local simulation · no Stripe')}</option>}<option value="stripe_test">{t('Stripe test · test cards')}</option>{!demo&&<option value="stripe_live">{t('Stripe live · real payments')}</option>}</select></label>
           <Field label={t('Stripe secret key')} type="password" autoComplete="off" value={draft.secretKey} placeholder={data.secretKeyConfigured?t('Key saved · enter a new one to replace it'):'sk_test_… / sk_live_…'} onChange={e=>edit('secretKey',e.target.value)} maxLength={512}/>
           <Field label={t('Webhook signing secret')} type="password" autoComplete="off" value={draft.webhookSecret} placeholder={data.webhookSecretConfigured?t('Webhook secret saved'):'whsec_…'} onChange={e=>edit('webhookSecret',e.target.value)} maxLength={512}/>
-          <h3>{t('Package prices')}</h3><p>{t('In Stripe create six recurring EUR prices, without tax included. The amounts must match the public packages.')}</p>
-          <div className="admin-price-fields">{plans.map(plan=><div className="admin-price-group" key={plan.id}><strong>{plan.name}</strong><Field label={t('Monthly · {amount}',{amount:money(plan.monthly)})} value={draft.prices[`${plan.id}_monthly`]} placeholder="price_…" maxLength={120} onChange={e=>edit('prices',{...draft.prices,[`${plan.id}_monthly`]:e.target.value})}/><Field label={t('Yearly · {amount}',{amount:money(plan.annual)})} value={draft.prices[`${plan.id}_annual`]} placeholder="price_…" maxLength={120} onChange={e=>edit('prices',{...draft.prices,[`${plan.id}_annual`]:e.target.value})}/></div>)}</div>
+          <h3>{t('Package prices')}</h3><p>{t('In Stripe create five annual recurring EUR prices, without tax included. The amounts must match the public packages.')}</p>
+          <div className="admin-price-fields">{plans.map(plan=><div className="admin-price-group" key={plan.id}><strong>{plan.name}</strong><Field label={t('Yearly · {amount}',{amount:money(plan.annual)})} value={draft.prices[`${plan.id}_annual`]} placeholder="price_…" maxLength={120} onChange={e=>edit('prices',{...draft.prices,[`${plan.id}_annual`]:e.target.value})}/></div>)}</div>
           <h3>{t('Moving on from test billing')}</h3><p>{t('You can archive test orders before switching to live. This removes their access to paid packages; test subscriptions in Stripe stay separate.')}</p>
           <Button secondary type="button" disabled={draft.mode!=='stripe_test'||!password} onClick={()=>perform(async()=>{const result=await api('/admin/payments/retire-tests',{confirm:true,currentPassword:password});setNotice(t('{count} test orders archived.',{count:result.count}));})}>{t('Archive test orders')}</Button>
           <h3>{t('Return domains')}</h3><p>{t('After paying, the customer returns to their own market.')}</p>
-          {['DE','AT','SI'].map(code=><Field key={code} label={code} value={draft.returnOrigins[code]} onChange={e=>edit('returnOrigins',{...draft.returnOrigins,[code]:e.target.value})}/>)}
+          {['DE'].map(code=><Field key={code} label={code} value={draft.returnOrigins[code]} onChange={e=>edit('returnOrigins',{...draft.returnOrigins,[code]:e.target.value})}/>)}
           <Field label={t('Your current owner password')} type="password" autoComplete="current-password" value={password} required onChange={e=>setPassword(e.target.value)}/>
           <CheckField checked={rotate} onChange={e=>setRotate(e.target.checked)}>{t('I confirm replacing the existing keys. The previous webhook secret stays accepted for 24 hours.')}</CheckField>
-          <div className="button-row"><Button secondary type="button" onClick={()=>perform(async()=>{const result=await api('/admin/payments/verify',body());setVerified(result);setNotice(draft.mode.startsWith('stripe')?t('The Stripe account and all six prices were verified. The webhook is only confirmed once an event arrives.'):t('The chosen mode does not use Stripe.'));})}><KeyRound size={16}/>{t('Verify connection')}</Button><Button type="submit">{t('Save and apply')}</Button></div>
+          <div className="button-row"><Button secondary type="button" onClick={()=>perform(async()=>{const result=await api('/admin/payments/verify',body());setVerified(result);setNotice(draft.mode.startsWith('stripe')?t('The Stripe account and all five annual prices were verified. The webhook is only confirmed once an event arrives.'):t('The chosen mode does not use Stripe.'));})}><KeyRound size={16}/>{t('Verify connection')}</Button><Button type="submit">{t('Save and apply')}</Button></div>
         </fieldset>
       </form>
       {verified?.account&&<Notice>{t('Verified account: {name} ({id}).',{name:verified.account.name,id:verified.account.id})}</Notice>}
     </section>
     <aside>
-      <section className="panel admin-stripe-guide"><Tag tone="violet">SETUP GUIDE</Tag><h3>{t('From key to active package')}</h3><ol><li>{t('In the Stripe Dashboard choose test or live mode.')}</li><li>{t('Enter the secret key and the six price IDs.')}</li><li>{t('Create a webhook endpoint and enter its signing secret.')}</li><li>{t('Verify the connection and save the settings.')}</li><li>{t('Run a test checkout; the package activates after the signed webhook.')}</li></ol><a href="https://dashboard.stripe.com" target="_blank" rel="noreferrer">{t('Open the Stripe Dashboard')}<ArrowUpRight size={14}/></a></section>
-      <section className="panel admin-plans"><h3>{t('Packages and prices')}</h3><small>{t('Stripe prices must carry exactly these net EUR amounts.')}</small>{plans.map(p=><div className="admin-plan-row" key={p.id}><strong>{p.name}</strong><span>{t('{amount} / month',{amount:money(p.monthly)})}</span><span>{t('{amount} / year',{amount:money(p.annual)})}</span><small>{t('up to {count} employees',{count:number(p.limit)})}</small></div>)}</section>
-      <section className="panel admin-webhook"><h3>{t('Webhook endpoint')}</h3><code>https://equitensa.de/api/billing/webhook</code><small>{t('One endpoint for all three markets.')}</small><strong>{t('Subscribe the endpoint to:')}</strong><ul><li>checkout.session.completed</li><li>customer.subscription.updated</li><li>customer.subscription.deleted</li></ul><Tag tone={data.lastWebhook?'mint':'amber'}>{data.lastWebhook?t('EVENT RECEIVED'):t('WAITING FOR THE FIRST EVENT')}</Tag><small>{data.lastWebhook?`${data.lastWebhook.type} · ${date(data.lastWebhook.at)}`:t('Saving a key does not confirm the webhook by itself.')}</small></section>
+      <section className="panel admin-stripe-guide"><Tag tone="violet">SETUP GUIDE</Tag><h3>{t('From key to active package')}</h3><ol><li>{t('In the Stripe Dashboard choose test or live mode.')}</li><li>{t('Enter the secret key and the five annual price IDs.')}</li><li>{t('Create a webhook endpoint and enter its signing secret.')}</li><li>{t('Verify the connection and save the settings.')}</li><li>{t('Run a test checkout; the package activates after the signed webhook.')}</li></ol><a href="https://dashboard.stripe.com" target="_blank" rel="noreferrer">{t('Open the Stripe Dashboard')}<ArrowUpRight size={14}/></a></section>
+      <section className="panel admin-plans"><h3>{t('Packages and prices')}</h3><small>{t('Stripe prices must carry exactly these final EUR amounts.')}</small>{plans.map(p=><div className="admin-plan-row" key={p.id}><strong>{p.name}</strong><span>{t('{amount} / month',{amount:money(p.monthly)})}</span><span>{t('{amount} / year',{amount:money(p.annual)})}</span><small>{p.limit===null?number(1000)+'+':t('up to {count} employees',{count:number(p.limit)})}</small></div>)}</section>
+      <section className="panel admin-webhook"><h3>{t('Webhook endpoint')}</h3><code>https://equitensa.de/api/billing/webhook</code><small>{t('One endpoint for all three markets.')}</small><strong>{t('Subscribe the endpoint to:')}</strong><ul><li>checkout.session.completed</li><li>checkout.session.expired</li><li>checkout.session.async_payment_succeeded</li><li>checkout.session.async_payment_failed</li><li>invoice.finalized</li><li>invoice.paid</li><li>invoice.voided</li><li>invoice.marked_uncollectible</li><li>customer.subscription.updated</li><li>customer.subscription.deleted</li></ul><Tag tone={data.lastWebhook?'mint':'amber'}>{data.lastWebhook?t('EVENT RECEIVED'):t('WAITING FOR THE FIRST EVENT')}</Tag><small>{data.lastWebhook?`${data.lastWebhook.type} · ${date(data.lastWebhook.at)}`:t('Saving a key does not confirm the webhook by itself.')}</small></section>
       {data.account&&<section className="panel"><h3>{t('Saved account')}</h3><p>{data.account.name}</p><code>{data.account.id}</code><small>{t('Last verified: {when}',{when:date(data.verifiedAt)})}</small></section>}
     </aside>
   </div>;

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { api, Field, TextField, CheckField, Notice, errorText } from './ui';
 const keys = ['skills', 'effort', 'responsibility', 'conditions'];
 
-export default function JobEvaluation({ L, year, value = {}, onChange, status }) {
+export default function JobEvaluation({ starter, L, year, value = {}, onChange, status }) {
   const [categories, setCategories] = useState([]), [error, setError] = useState(null);
   useEffect(() => { let live = true; api(`/employer-context?year=${year}`).then(result => { if (live) setCategories(result.categories); }).catch(e => { if (live) setError(e); }); return () => { live = false; }; }, [year]);
   const labels = { skills: L('Fähigkeiten', 'Spretnosti'), effort: L('Belastung', 'Napor'), responsibility: L('Verantwortung', 'Odgovornost'), conditions: L('Arbeitsbedingungen', 'Delovne razmere') };
@@ -18,7 +18,7 @@ export default function JobEvaluation({ L, year, value = {}, onChange, status })
     {status && <Notice tone={status.ready?'success':'info'}>{status.ready?L('Gespeicherte Bewertungsangaben vollständig. Die fachliche Prüfung bleibt beim Arbeitgeber.','Shranjeni podatki vrednotenja so popolni. Strokovni pregled ostaja odgovornost delodajalca.'):L('Im gespeicherten Stand fehlen: ','V shranjenem stanju manjkajo: ')+status.missing.map(key=>({methodology:L('Verfahren / Methodik','Postopek / metodologija'),reference:L('Belegreferenz','Referenca dokazila'),assessedBy:L('Bewertet durch','Ocenil'),assessedOn:L('Bewertungsdatum','Datum vrednotenja'),genderNeutralConfirmed:L('Bestätigung der geschlechtsneutralen Anwendung','Potrditev spolno nevtralne uporabe'),weights:L('Gültige Gewichte (Summe 100 %)','Veljavne uteži (vsota 100 %)')})[key]||key).join(', ')}</Notice>}
     <Notice>{L('Verwenden Sie Ihre fachlich geprüfte Methode oder bewerten Sie Tätigkeiten mit den vier Faktoren. Die Punkteskala ist eine Arbeitshilfe, kein gesetzlicher Standard. Dokumentieren Sie die Zuordnung und Belege ohne Namen oder Personalnummern.', 'Uporabite strokovno preverjeno metodo ali ocenite delovna mesta s štirimi dejavniki. Točkovna lestvica je pripomoček, ne zakonski standard. Zabeležite razvrstitev in dokazila brez imen ali šifer zaposlenih.')}</Notice>
     <label className="field"><span>{L('Verfahren', 'Postopek')}</span><select value={value.mode || ''} onChange={e => edit({ mode: e.target.value, weights: Object.fromEntries(keys.map(key => [key, value.weights?.[key] ?? 25])) })}>
-      <option value="">{L('Bitte wählen', 'Izberite')}</option><option value="documented">{L('Eigene / externe Methode dokumentieren', 'Dokumentirajte lastno / zunanjo metodo')}</option><option value="scored">{L('Vier Faktoren bewerten (1–5)', 'Ocenite štiri dejavnike (1–5)')}</option>
+      <option value="">{L('Bitte wählen', 'Izberite')}</option><option value="documented">{L('Eigene / externe Methode dokumentieren', 'Dokumentirajte lastno / zunanjo metodo')}</option><option disabled={starter} value="scored">{starter?'Prepare · ':null}{L('Vier Faktoren bewerten (1–5)', 'Ocenite štiri dejavnike (1–5)')}</option>
     </select></label>
     {value.mode && <>
       <TextField label={L('Methodik und objektive Bewertungsregeln', 'Metodologija in objektivna pravila vrednotenja')} value={value.methodology || ''} maxLength={3000} onChange={e => edit({ methodology: e.target.value })} />

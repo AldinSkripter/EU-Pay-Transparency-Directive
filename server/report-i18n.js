@@ -38,7 +38,7 @@ export const texts = {
     assessmentIntro: 'Eine gemeinsame Entgeltbewertung ist mit den Arbeitnehmervertretern durchzuführen, wenn alle drei Bedingungen erfüllt sind: (a) mindestens 5 % Unterschied im durchschnittlichen Entgeltniveau zwischen Frauen und Männern in einer Kategorie, (b) keine Rechtfertigung mit objektiven, geschlechtsneutralen Kriterien, (c) keine Behebung innerhalb von sechs Monaten nach der Meldung.',
     assessmentNone: 'Keine Kategorie mit einem Unterschied ab 5 %.',
     gapHourly: 'Unterschied pro Stunde', gapAnnual: 'Unterschied jährlich', justified: 'Gerechtfertigt', remedied: 'Behoben', deadline: 'Frist (sechs Monate nach Meldung)', required: 'Bewertung erforderlich',
-    notComparable: 'Kein Vergleich möglich (nur ein Geschlecht)',
+    notComparable: 'Keine Vergleichsgruppe (nur ein Geschlecht vorhanden)',
     methodology: 'Methodik und Hinweise',
     methodLines: [
       'Entgeltgefälle = (Durchschnitt Männer − Durchschnitt Frauen) / Durchschnitt Männer × 100 (Art. 3 Abs. 1 Buchst. c). Medianwerte entsprechend (Buchst. e).',

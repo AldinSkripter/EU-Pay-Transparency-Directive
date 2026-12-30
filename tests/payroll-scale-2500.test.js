@@ -1,3 +1,4 @@
+import {tenantSession} from './tenant-session.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -7,10 +8,10 @@ import {MemoryStore} from '../server/store.js';
 import {normalizeEmployee} from '../server/pay.js';
 import {reportData} from '../server/reports.js';
 
-for(const country of ['DE','AT','SI'])test(`${country}: 2,500 Scale workers, twelve monthly uploads and all seven EU indicator groups`,{timeout:180000},async t=>{
+for(const country of ['DE','AT','SI'])test(`${country}: 2,500 Enterprise workers, twelve monthly uploads and all seven EU indicator groups`,{timeout:180000},async t=>{
  const store=new MemoryStore(),secret='s'.repeat(64),server=createApp({store,secret,demo:true}).listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>{server.closeAllConnections();server.close();});
  const origin=`http://127.0.0.1:${server.address().port}`,send=(path,body,cookie)=>fetch(origin+'/api'+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,...(cookie?{Cookie:cookie}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
- const demo=await send('/demo',{country}),cookie=demo.headers.get('set-cookie').split(';')[0],jobs=[];
+ const {cookie}=await tenantSession(store,country),jobs=[];
  const upload=async(name,csv,kind)=>{
   const bytes=Buffer.from(csv),created=await send('/pay-imports',{name,size:bytes.length},cookie);assert.equal(created.status,201);const {job}=await created.json();jobs.push(job.id);
   const put=await fetch(origin+`/api/pay-imports/${job.id}/chunks/0`,{method:'PUT',headers:{Origin:origin,Cookie:cookie,'Content-Type':'application/octet-stream','X-Chunk-SHA256':createHash('sha256').update(bytes).digest('hex')},body:bytes});assert.equal(put.status,200);
@@ -18,7 +19,7 @@ for(const country of ['DE','AT','SI'])test(`${country}: 2,500 Scale workers, twe
   for(let i=0;i<100;i++){state=await (await send(`/pay-imports/${job.id}`,undefined,cookie)).json();if(!['queued','processing'].includes(state.job.status))break;await new Promise(r=>setTimeout(r,2000));}assert.equal(state.job.status,'ready',JSON.stringify(state));return {file:{uploadId:job.id,name},kind,year:2026};
  };
  const company=[...store.companies.values()][0];
- await store.createOrder({id:randomUUID(),company_id:company.id,plan:'scale',status:'sandbox_active',mode:'subscription',interval:'month'});
+ await store.createOrder({id:randomUUID(),company_id:company.id,plan:'enterprise',status:'sandbox_active',mode:'subscription',interval:'month'});
  const hr=['internal_id;gender;job_title;worker_category;hours_per_week',...Array.from({length:2500},(_,i)=>`${i+1};${i<1250?'F':'M'};Engineer;Engineering;40`)].join('\n');
  const header='transaction_id;internal_id;period;pay_code;amount;currency;paid_hours',lines=[header];
  for(let id=1;id<=2500;id++)for(let month=1;month<=12;month++){const period=`2026-${String(month).padStart(2,'0')}`;lines.push(`${id}-${month}-B;${id};${period};BASE;${id<=1250?4500:5000};EUR;160`,`${id}-${month}-V;${id};${period};BONUS;1000;EUR;`);}

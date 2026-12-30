@@ -93,7 +93,7 @@ test('text PDF and scanned PDF produce editable suggestions; page limits reject 
  const c=createCanvas(1000,600),x=c.getContext('2d');x.fillStyle='white';x.fillRect(0,0,1000,600);x.fillStyle='black';x.font='32px Arial';['Example GmbH','Rechnung Nr. SCAN-1','15.11.2026','Rechnungsbetrag 119,00 EUR'].forEach((s,i)=>x.fillText(s,40,80+i*80));
  const scanned=await pdf(d=>d.image(c.toBuffer('image/png'),40,40,{width:500}));
  const scan=await readFinanceReceipt({mime:'application/pdf',bytes:scanned},'DE');assert.equal(scan.suggestions.amount,'119.00');assert.equal(scan.format,'PDF / OCR');
- const large=await pdf(d=>{for(let i=0;i<5;i++)d.addPage();});await assert.rejects(()=>readFinanceReceipt({mime:'application/pdf',bytes:large},'DE'),/PAGE_LIMIT/);
+ const large=await pdf(d=>{for(let i=0;i<20;i++)d.addPage();});await assert.rejects(()=>readFinanceReceipt({mime:'application/pdf',bytes:large},'DE'),/PAGE_LIMIT/);
 });
 
 test('German structured exports validate multiple tax rates and fractional discounted quantities',{skip:!validatorAvailable(),timeout:120000},async()=>{
@@ -109,3 +109,14 @@ test('German structured exports validate multiple tax rates and fractional disco
   assert.equal(imported.suggestions.amount,(invoice.grossCents/100).toFixed(2));
  }
 });
+
+for(const [country,format] of [['DE','xrechnung'],['DE','zugferd'],['AT','ebinterface'],['SI','eslog']]){
+ test('structured credit with original invoice reference '+format,{skip:!validatorAvailable(),timeout:100000},async()=>{
+  const {p,d}=example(country);
+  const c={...d,number:'ST-2026-00001',status:'issued',demo:false,creditFor:{number:'RE-2026-00001',issueDate:d.issueDate}};
+  const xml=ciiInvoice(c,p,country,format);
+  assert.match(xml,/TypeCode>381</);assert.match(xml,/RE-2026-00001/);
+  const result=await validatedEinvoice(c,p,country,format,()=>financePdf({...c,kind:'storno',reversalOf:d.id,reference:c.creditFor.number},p,country,{pdfa:true}));
+  if(result.extension==='xml'){assert.ok(result.bytes.includes('RE-2026-00001'));assert.ok(!result.bytes.includes('TEST /'))}
+ });
+}

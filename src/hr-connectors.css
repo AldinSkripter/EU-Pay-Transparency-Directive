@@ -1,0 +1,13 @@
+.hr-connect,.hr-layouts{display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.hr-layouts{margin:16px 0;padding:20px;border-radius:16px;background:#f6f4ff;border:1px solid #e4dff7}
+.hr-connect .panel-title strong{font-size:13px;color:#6642bf}
+.hr-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.hr-choices button{display:flex;justify-content:space-between;align-items:center;padding:16px;border:1px solid #e0dbed;border-radius:12px;background:white;font-weight:600;color:#332448}
+.hr-choices button[aria-pressed=true],.hr-choices button:enabled:hover{border-color:#7651e4;color:#552aac;background:#f4f0ff}
+.hr-connect form{display:flex;gap:16px;flex-wrap:wrap;align-items:end}
+.hr-connect label{display:grid;gap:8px;font-size:13px;font-weight:600}
+.hr-connect input,.hr-connect select,.hr-layouts select{min-width:0;max-width:100%;border:1px solid #dbd3ed;background:white;border-radius:8px;padding:10px;color:#251939}
+.hr-connect td input{width:128px}
+.hr-connect .button-row,.hr-layouts .button-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.hr-connect small,.hr-layouts small{color:#56496a;font-size:13px}
+.hr-connect .table-scroll{margin:16px 0}

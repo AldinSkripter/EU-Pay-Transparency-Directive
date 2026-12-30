@@ -1,8 +1,9 @@
+import {tenantSession} from './tenant-session.js';
 import { documentedEvaluation } from './helpers.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createApp } from '../server/app.js';
+import {createApp,acceptance} from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { renderHtml } from '../server/document-render.js';
 import { verifyAll } from './helpers.js';
@@ -18,9 +19,8 @@ async function boot(t, country) {
   await once(server, 'listening');
   t.after(() => { server.closeAllConnections(); server.close(); });
   const base = `http://127.0.0.1:${server.address().port}/api`;
-  const registered = await fetch(base + '/auth/register', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'hr@example.test', password, companyName: 'Firma', country }) });
-  verifyAll(store);
-  const cookie = registered.headers.get('set-cookie').split(';')[0];
+  const tenant=await tenantSession(store,country);
+  const cookie = tenant.cookie;
   const call = (path, body) => fetch(base + path, { method: body === undefined ? 'GET' : 'POST', headers: { Origin: origin, Cookie: cookie, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const imported = await call('/import', { csv, year: 2026, mapping: Object.fromEntries(columns.map(c => [c, c])), decimalSeparator: '.' });
   assert.equal(imported.status, 201);

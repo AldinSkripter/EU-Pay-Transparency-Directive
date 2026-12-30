@@ -1,3 +1,4 @@
+import {payFetch} from './pay-scope';
 import React,{useEffect,useState} from 'react';
 import {Download,ArrowRight,Sparkles} from 'lucide-react';
 import {api,Button,Field,TextField,Notice,Tag,errorText,download} from './ui';
@@ -10,7 +11,7 @@ export default function PayCriteria({L,year}) {
   const setRange=(category,patch)=>{setRanges(r=>({...r,[category]:{min:'',max:'',agreement:'',...r[category],...patch}}));setDirty(true);};
   const body=()=>({ranges:Object.fromEntries(Object.entries(ranges).filter(([,r])=>r.min!==''||r.max!=='').map(([c,r])=>[c,{min:r.min,max:r.max,agreement:r.agreement}])),progression});
   const save=()=>run(async()=>{await api('/pay-criteria',body());setDirty(false);setMessage(L('Gespeichert.','Shranjeno.'));});
-  const file=(kind,format,categories)=>run(async()=>{if(dirty)await api('/pay-criteria',body());setDirty(false);const response=await fetch('/api/pay-criteria/document',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,format,year,categories})});if(!response.ok){const e=await response.json();throw Object.assign(new Error(e.error),e);}download(await response.arrayBuffer(),`equitensa-${kind==='criteria'?'pay-criteria':'vacancy-pay'}.${format}`,response.headers.get('content-type'));});
+  const file=(kind,format,categories)=>run(async()=>{if(dirty)await api('/pay-criteria',body());setDirty(false);const response=await payFetch('/api/pay-criteria/document',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,format,year,categories})});if(!response.ok){const e=await response.json();throw Object.assign(new Error(e.error),e);}download(await response.arrayBuffer(),`equitensa-${kind==='criteria'?'pay-criteria':'vacancy-pay'}.${format}`,response.headers.get('content-type'));});
   if(!data)return <p className="muted">{error?errorText(error,L):L('Wird geladen …','Nalaganje …')}</p>;
   const categories=[...new Set([...Object.keys(data.suggestions),...Object.keys(ranges)])].sort((a,b)=>a.localeCompare(b));
   return <div className="rights-page">
@@ -20,7 +21,7 @@ export default function PayCriteria({L,year}) {
       {!categories.length?<p className="muted">{L('Importieren Sie zuerst Entgeltdaten, oder tragen Sie Kategorien manuell im Berichtsassistenten ein.','Najprej uvozite podatke o plačah.')}</p>
       :<div className="table-scroll"><table><thead><tr><th>{L('Kategorie','Kategorija')}</th><th>{L('Vorschlag aus Ihren Daten (Grundentgelt)','Predlog iz vaših podatkov (osnovno plačilo)')}</th><th>{L('Von (€/Jahr)','Od (€/leto)')}</th><th>{L('Bis (€/Jahr)','Do (€/leto)')}</th><th>{L('Kollektivvertrag (optional)','Kolektivna pogodba (neobvezno)')}</th></tr></thead><tbody>{categories.map(category=>{const s=data.suggestions[category],r=ranges[category]||{min:'',max:'',agreement:''};return <tr key={category}>
         <td><strong>{category}</strong>{s&&<small>{s.count} {L('Beschäftigte','zaposlenih')}</small>}</td>
-        <td>{s?<><span>{money(s.p10)} – {money(s.p90)}</span><small>{L('Median','Mediana')} {money(s.median)}</small>{s.medianGapPercent!==null&&Math.abs(s.medianGapPercent)>=5&&<Tag tone="amber">{L(`Median-Unterschied M/F ${s.medianGapPercent.toLocaleString(locale)} %`,`Razlika mediane M/Ž ${s.medianGapPercent.toLocaleString(locale)} %`)}</Tag>}<Button secondary type="button" onClick={()=>setRange(category,{min:String(s.p10),max:String(s.p90)})}><Sparkles size={14}/>{L('Übernehmen','Prevzemi')}</Button></>:'—'}</td>
+        <td>{s?<><span>{money(s.p10)} – {money(s.p90)}</span><small>{L('Median','Mediana')} {money(s.median)}</small>{s.medianGapPercent!==null&&Math.abs(s.medianGapPercent)>=5&&<Tag tone="amber">{L(`Median-Unterschied M/F ${s.medianGapPercent.toLocaleString(locale)} %`,`Razlika mediane M/Ž ${s.medianGapPercent.toLocaleString(locale)} %`,`Median M/F difference ${s.medianGapPercent.toLocaleString(locale)}%`)}</Tag>}<Button secondary type="button" onClick={()=>setRange(category,{min:String(s.p10),max:String(s.p90)})}><Sparkles size={14}/>{L('Übernehmen','Prevzemi')}</Button></>:'—'}</td>
         <td><input aria-label={`${category} min`} type="number" min="1" step="100" value={r.min} onChange={e=>setRange(category,{min:e.target.value})}/></td>
         <td><input aria-label={`${category} max`} type="number" min="1" step="100" value={r.max} onChange={e=>setRange(category,{max:e.target.value})}/></td>
         <td><input aria-label={`${category} agreement`} maxLength={255} value={r.agreement} onChange={e=>setRange(category,{agreement:e.target.value})}/></td></tr>;})}</tbody></table></div>}
