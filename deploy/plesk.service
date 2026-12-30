@@ -1,0 +1,24 @@
+[Unit]
+Description=Equitensa DE
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+User=eqpayde
+Group=eqpayde
+WorkingDirectory=/opt/equitensa-de/current
+EnvironmentFile=/etc/equitensa-de/app.env
+Environment=PATH=/opt/equitensa-de/node/bin:/usr/bin:/bin
+ExecStart=/opt/equitensa-de/node/bin/node server/index.js --production
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=60
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/equitensa-de
+
+[Install]
+WantedBy=multi-user.target

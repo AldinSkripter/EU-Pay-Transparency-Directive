@@ -52,6 +52,7 @@ import {googleRoutes} from './google-auth.js';
 
 export function createApp({ store, demo = false, secret, hrFetch=fetch, secure = false, origins = [], billing = {}, control = new MemoryControlStore(), stripeFetch = fetch, googleFetch = fetch, mailer = new MemoryMailer(), emailTransportFactory, accountKey = randomBytes(32), requireOwnerMfa = secure, assistant = createAssistant() }) {
   const app = express();
+  if (secure && process.env.EQUITENSA_LOCAL_PROXY==='1') app.set('trust proxy','loopback');
   const payUploads=new PayUploads({key:accountKey,demo});
   const parseInput=async req=>{const parsed=req.body.file?.uploadId?await payUploads.result(req.session.company.id,req.body.file.uploadId,req.body):await parseImportInput(req.body);if(parsed.paged&&!/^\/api\/payroll\//.test(req.path))throw Error('PAYROLL_TRANSACTION_IMPORT_REQUIRED');return parsed;};
   app.disable('x-powered-by');

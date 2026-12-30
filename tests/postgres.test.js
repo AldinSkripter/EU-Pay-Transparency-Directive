@@ -16,6 +16,8 @@ test('PostgreSQL migration, persistence, tenant constraints and rollback', { ski
     await store.close();
   });
   await migrateSchema(store.pool);
+  // The Plesk installer runs the same migrations on every update.
+  await migrateSchema(store.pool);
   const user={id:randomUUID(),company_id:companyA.id,email:`${randomUUID()}@integration.invalid`,password_hash:'test-only'};
   await store.createAccount(companyA,user);
   const googleSub=`google-test-${randomUUID()}`;

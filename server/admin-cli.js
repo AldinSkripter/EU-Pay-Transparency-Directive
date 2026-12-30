@@ -20,7 +20,9 @@ async function prompts(run) {
 const newPassword=async ask=>{const password=await ask('New password (14+ characters)',true),confirm=await ask('Confirm password',true);if(password!==confirm)throw new Error('Passwords do not match.');return password;};
 try{
   const control=await runtimeControl(store,production);
-  if(process.argv.includes('--setup')){
+  if(process.argv.includes('--setup-if-empty') && (await control.read()).owners.length){
+    console.log('Owner already configured: https://equitensa.de/admin');
+  }else if(process.argv.includes('--setup') || process.argv.includes('--setup-if-empty')){
     const token=randomBytes(32).toString('hex');
     await control.mutate(s=>{if(s.owners.length)throw new Error('Owner already exists. Use admin:create for server-side recovery.');s.setup={tokenHash:hashToken(token),expiresAt:Date.now()+1800_000};controlAudit(s,'server-cli','owner_setup_link_created');});
     console.log('One-time owner setup link (expires in 30 minutes; do not share):');

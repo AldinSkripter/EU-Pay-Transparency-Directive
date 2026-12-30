@@ -24,11 +24,13 @@ jobs:
       PDF_FONT_PATH: /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf
     steps:
       - uses: actions/checkout@v4
+      - run: bash -n deploy/plesk.sh
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
       - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
       - run: npm ci
+      - run: node scripts/check-production.mjs
       - run: npm test
       - run: npm run build
