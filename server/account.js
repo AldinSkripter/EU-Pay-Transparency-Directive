@@ -107,7 +107,7 @@ export function createAccountService({ store, mailer, accountKey, emailPlatform 
       if (!await reauth(req, user)) return res.status(401).json({ error: 'INVALID_LOGIN' });
       const secret = mfaSecret();
       await store.updateUser(user.id, { mfa_pending_enc: sealed(secret) });
-      res.json({ secret, otpauth: `otpauth://totp/Equitensa:${encodeURIComponent(user.email)}?secret=${secret}&issuer=Equitensa` });
+      res.set('Cache-Control','no-store').json({ secret, otpauth: `otpauth://totp/Equitensa:${encodeURIComponent(user.email)}?secret=${secret}&issuer=Equitensa` });
     });
     app.post('/api/auth/mfa/enable', authLimit, async (req, res) => {
       const user = await store.findUserById(req.session.user.id);
@@ -119,7 +119,7 @@ export function createAccountService({ store, mailer, accountKey, emailPlatform 
       await store.updateUser(user.id, { mfa_secret_enc: user.mfa_pending_enc, mfa_pending_enc: null, mfa_last_step: step, mfa_backup_hashes: codes.map(hashToken) });
       await store.deleteUserSessions(user.id, keep(req));
       await store.audit(user.company_id, 'mfa_enabled', { user_id: user.id });
-      res.json({ ok: true, backupCodes: codes.map(display) });
+      res.set('Cache-Control','no-store').json({ ok: true, backupCodes: codes.map(display) });
     });
     app.post('/api/auth/mfa/disable', authLimit, async (req, res) => {
       const user = await store.findUserById(req.session.user.id);

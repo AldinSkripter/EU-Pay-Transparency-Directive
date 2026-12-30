@@ -53,7 +53,7 @@ export function adminRoutes(app,{ledger,control,store,billing,demo,secure,stripe
     if(typeof req.body.currentPassword!=='string' || req.body.currentPassword.length>128 || !await verifyPassword(req.body.currentPassword,req.owner.password_hash))return res.status(403).json({error:'OWNER_PASSWORD_REQUIRED'});
     if(req.owner.mfaSecret)return res.status(409).json({error:'MFA_ALREADY_ENABLED'});
     const secret=mfaSecret();await control.mutate(s=>{s.owners.find(o=>o.id===req.owner.id).pendingMfa={secret,expiresAt:Date.now()+600_000};});
-    res.json({secret,uri:`otpauth://totp/Equitensa:${encodeURIComponent(req.owner.email)}?secret=${secret}&issuer=Equitensa&algorithm=SHA1&digits=6&period=30`});
+    res.set('Cache-Control','no-store').json({secret,uri:`otpauth://totp/Equitensa:${encodeURIComponent(req.owner.email)}?secret=${secret}&issuer=Equitensa&algorithm=SHA1&digits=6&period=30`});
   });
   router.post('/auth/mfa/confirm',loginLimit,async(req,res)=>{
     const backups=Array.from({length:8},()=>randomBytes(8).toString('hex'));
@@ -62,7 +62,7 @@ export function adminRoutes(app,{ledger,control,store,billing,demo,secure,stripe
       if(step===null)throw new Error('INVALID_MFA_CODE');
       owner.mfaSecret=pending.secret;owner.lastMfaStep=step;owner.backupHashes=backups.map(hashToken);delete owner.pendingMfa;
       revokeOwnerSessions(s,owner.id);controlAudit(s,owner.email,'owner_mfa_enabled');
-    });res.clearCookie('equitensa_owner',ownerCookie(secure));res.json({backupCodes:backups});
+    });res.clearCookie('equitensa_owner',ownerCookie(secure));res.set('Cache-Control','no-store').json({backupCodes:backups});
   });
   // By default a production owner must enroll MFA before accessing platform data or changing payments.
   // ADMIN_REQUIRE_MFA=false makes it optional; enrolled owners are still challenged at login.

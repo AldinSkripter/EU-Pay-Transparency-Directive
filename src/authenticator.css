@@ -1,0 +1,16 @@
+
+.totp-intro,.totp-setup{font-size:15px;line-height:1.55;color:#514961;overflow-wrap:anywhere}
+.totp-intro{background:#f6f4ff;border:1px solid #e6dfff;border-radius:14px;padding:16px;margin:18px 0}
+.totp-intro strong,.totp-setup strong{display:block;color:#2c2240;font-size:16px;font-weight:650;margin-bottom:4px}
+.totp-setup canvas{display:block;width:min(224px,100%)!important;height:auto!important;max-width:100%;margin:16px auto 8px;border-radius:14px;box-shadow:0 3px 18px #30167914;image-rendering:pixelated}
+.totp-setup small{display:block;text-align:center;font-size:13px}
+.totp-setup details{margin:16px 0 20px;border-block:1px solid #ece8f6;padding:12px 0;font-size:14px}
+.totp-setup summary,.totp-setup .totp-restart,.totp-setup details a{cursor:pointer;color:#5936be;font-size:14px;font-weight:600}
+.totp-setup details a{display:block;margin:10px 0}
+.totp-setup details code{display:block;background:#f6f4ff;padding:12px;margin:10px 0;border-radius:10px;user-select:all;word-break:break-all}
+.totp-setup form{display:grid;gap:12px;margin:0 0 12px}
+.totp-setup form label{display:grid;gap:6px;color:#514961;font-size:15px}
+.totp-setup form input{width:100%;min-width:0;padding:12px 0 12px .32em;letter-spacing:.32em;text-align:center;border:1px solid #cfc6eb;border-radius:12px;font-size:23px;font-weight:600;color:#251747}
+.totp-setup input:focus{outline:2px solid #7753e8}
+.totp-setup .totp-restart{display:flex;align-items:center;gap:7px;padding:10px 0;margin-top:8px}
+.admin-security-grid>.panel,.security-grid>.panel{min-width:0}

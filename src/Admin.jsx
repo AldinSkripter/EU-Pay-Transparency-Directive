@@ -1,3 +1,4 @@
+import AuthenticatorSetup,{AuthenticatorIntro} from './AuthenticatorSetup';
 import {InvoiceAdmin} from './SubscriptionInvoices';
 import LegalSettings from './LegalSettings';
 import EmailSettings from './EmailSettings';
@@ -189,17 +190,24 @@ function Owners({data,canWrite,busy,perform,reload}) {
 }
 
 function Security({owner,required,busy,perform,onLogout,setNotice}) {
-  const {t}=useAdminLang();
-  const [password,setPassword]=useState(''),[enrollment,setEnrollment]=useState(null),[code,setCode]=useState(''),[backups,setBackups]=useState(null);
+  const {t,lang}=useAdminLang();
+  const [password,setPassword]=useState(''),[enrollment,setEnrollment]=useState(null),[backups,setBackups]=useState(null);
   const intro=owner.mfa?t('On. When signing in, use the code from your authenticator or one recovery code.')
-    :required?t('Required in production. Connect an authenticator such as 1Password, Google or Microsoft Authenticator.')
+    :required?t('Enable two-factor sign-in to unlock the admin panel.')
     :t('Not turned on and not required. You can sign in with your password alone; for extra security connect an authenticator.');
   return <div className="admin-security-grid">
     <section className="panel"><span className="large-icon"><ShieldCheck size={28}/></span><h2>{t('Two-factor sign-in')}</h2><p>{intro}</p>
       {backups?<><Notice>{t('Keep these codes somewhere safe. Each works once. Sessions were ended; sign in again.')}</Notice><div className="admin-backups">{backups.map(c=><code key={c}>{c}</code>)}</div><Button onClick={onLogout}>{t('Codes saved · open sign-in')}</Button></>
-      :!owner.mfa?<><Field label={t('Your current owner password')} type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/>
-        {!enrollment?<Button busy={busy} onClick={()=>perform(async()=>setEnrollment(await api('/admin/auth/mfa/start',{currentPassword:password})))}>{t('Prepare authenticator')}</Button>
-        :<><p>{t('In your authenticator add a time-based code (TOTP) and enter this key. The setup is valid for 10 minutes.')}</p><code className="admin-mfa-secret">{enrollment.secret}</code><a href={enrollment.uri}>{t('Open in authenticator')}<ArrowUpRight size={14}/></a><Field label={t('Six-digit code')} inputMode="numeric" autoComplete="one-time-code" value={code} maxLength={6} onChange={e=>setCode(e.target.value)}/><Button busy={busy} onClick={()=>perform(async()=>{const r=await api('/admin/auth/mfa/confirm',{code});setBackups(r.backupCodes);setPassword('');setCode('');setEnrollment(null);})}>{t('Confirm and turn on 2FA')}</Button></>}</>
+      :!owner.mfa?<><AuthenticatorIntro en={lang==='en'}/>
+        {!enrollment?<form onSubmit={e=>{e.preventDefault();perform(async()=>{
+          const data=await api('/admin/auth/mfa/start',{currentPassword:password});
+          setPassword('');setEnrollment({...data,until:Date.now()+600000});
+        })}}>
+          <Field label={t('Your current owner password')} type="password" autoComplete="current-password" required value={password} onChange={e=>setPassword(e.target.value)}/>
+          <Button type="submit" busy={busy}>{t('Show QR code')}</Button>
+        </form>:<AuthenticatorSetup en={lang==='en'} setup={enrollment} busy={busy}
+          restart={()=>perform(async()=>setEnrollment(null))}
+          confirm={code=>perform(async()=>{const r=await api('/admin/auth/mfa/confirm',{code});setBackups(r.backupCodes);setEnrollment(null);})}/>}</>
       :<Tag tone="mint">{t('2FA ON')}</Tag>}
     </section>
     <section className="panel"><h2>{t('Change password')}</h2><p>{t('Changing the password ends all owner sessions of this account.')}</p>
