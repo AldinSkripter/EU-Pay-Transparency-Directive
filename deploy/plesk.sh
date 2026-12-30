@@ -10,7 +10,10 @@ cd "$(dirname "$0")/.."
 src=$PWD
 [[ $src == /var/www/vhosts/equitensa.de/equitensa-app && $(pwd -P) == "$src" ]] || fail "Plesk Git target must be /var/www/vhosts/equitensa.de/equitensa-app"
 source /etc/os-release
-[[ $ID == ubuntu && $VERSION_ID == 24.04 ]] || fail "Requires Ubuntu 24.04"
+case "${ID:-unknown}:${VERSION_ID:-unknown}" in
+  ubuntu:24.04|ubuntu:26.04) echo "Equitensa: Ubuntu $VERSION_ID LTS" ;;
+  *) fail "Requires Ubuntu 24.04 or 26.04 LTS. Detected: ${PRETTY_NAME:-unknown}" ;;
+esac
 base=/opt/equitensa-de
 data=/var/lib/equitensa-de
 config=/etc/equitensa-de/app.env
@@ -34,7 +37,12 @@ curl -sS --max-time 20 -o /dev/null https://equitensa.de/ || fail "Check DNS and
 echo "[1/6] Installing system dependencies"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -y --no-install-recommends ca-certificates curl xz-utils openssl rsync postgresql postgresql-client fonts-dejavu-core openjdk-21-jdk-headless
+# Ubuntu 26.04 moved OpenJDK 21 to universe. Do not change the host's apt sources.
+jdk=openjdk-21-jdk-headless
+if [[ $VERSION_ID == 26.04 ]] && ! apt-cache show "$jdk" 2>/dev/null | grep '^Version:' >/dev/null; then
+  jdk=openjdk-25-jdk-headless
+fi
+apt-get install -y --no-install-recommends ca-certificates curl xz-utils openssl rsync postgresql postgresql-client fonts-dejavu-core "$jdk"
 systemctl enable --now postgresql
 install -d -m 755 "$base" "$base/releases"
 work=$(mktemp -d)

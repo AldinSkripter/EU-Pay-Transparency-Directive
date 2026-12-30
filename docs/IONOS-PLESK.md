@@ -2,7 +2,7 @@
 
 ## Jednokratna priprema
 
-- Ubuntu 24.04 LTS (amd64 ili arm64), systemd, Plesk s aktivnim nginxom i standardnim direktorijima. Skripta očekuje lokalni PostgreSQL na standardnom portu s Ubuntu peer autentikacijom preko Unix socketa. Namijenjena je novom hostingu za Equitensu. Za postojeću instalaciju s drugom bazom ili drugačijim ključevima prvo planirajte migraciju.
+- Ubuntu 24.04 ili 26.04 LTS (za 26.04 Plesk Obsidian 18.0.81 ili noviji) (amd64 ili arm64), systemd, Plesk s aktivnim nginxom i standardnim direktorijima. Skripta očekuje lokalni PostgreSQL na standardnom portu s Ubuntu peer autentikacijom preko Unix socketa. Namijenjena je novom hostingu za Equitensu. Za postojeću instalaciju s drugom bazom ili drugačijim ključevima prvo planirajte migraciju.
 - U Plesku otvoriti hosting za equitensa.de, usmjeriti DNS na VPS i aktivirati važeći TLS certifikat. Glavna adresa mora biti https://equitensa.de bez obaveznog preusmjeravanja na www. Ostaviti httpdocs kao javni direktorij. Ne uključivati drugi Node/Passenger proces. Plesk upravlja TLS-om i obnovom certifikata. Portovi 31847 i 5432 ne trebaju biti javni.
 - U Plesk Git povezati AldinSkripter/EU-Pay-Transparency-Directive, granu main i odabrati Manual deployment. Za privatni repozitorij koristiti read-only deploy key. Ciljni direktorij u korijenu pretplate je **/equitensa-app**. Provjeriti da je apsolutna putanja /var/www/vhosts/equitensa.de/equitensa-app. Nemojte koristiti httpdocs, Gitov .git direktorij ili automatske naredbe nakon povlačenja.
 - Provjeriti da samo pouzdani administratori mogu mijenjati sadržaj Git direktorija i main granu. Instalacijska skripta radi s root ovlastima. Provjeriti commit i sadržaj skripte prije izvršavanja. Pokretati kroz SSH na VPS-u, izvan Plesk chroota.
@@ -15,7 +15,7 @@ Plesk Git → Pull Updates → Deploy Now. Sačekati završetak. U root SSH term
 bash /var/www/vhosts/equitensa.de/equitensa-app/deploy/plesk.sh
 ```
 
-Instaliraju se PostgreSQL, zaseban Node.js 24 LTS, JDK 21, fontovi i zaključane npm zavisnosti. Skripta gradi frontend, provjerava Mustang validator po SHA-256, pravi lokalni pg_dump, pokreće sve migracije, aktivira systemd servis i Plesk proxy. Zatim provjerava lokalni i HTTPS API, početnu stranicu i njen JS. Za instalaciju su potrebni izlazni HTTPS pristup GitHubu, npm registru i nodejs.org te pristup Ubuntu paketima.
+Instaliraju se PostgreSQL, zaseban Node.js 24 LTS, JDK 21 (na 26.04 JDK 25 ako 21 nije dostupan), fontovi i zaključane npm zavisnosti. Skripta gradi frontend, provjerava Mustang validator po SHA-256, pravi lokalni pg_dump, pokreće sve migracije, aktivira systemd servis i Plesk proxy. Zatim provjerava lokalni i HTTPS API, početnu stranicu i njen JS. Za instalaciju su potrebni izlazni HTTPS pristup GitHubu, npm registru i nodejs.org te pristup Ubuntu paketima.
 
 Na prvom uspjehu terminal ispisuje privatni /admin link koji vrijedi 30 minuta. Otvoriti ga i kreirati vlasnički račun s 2FA. Ako istekne prije kreiranja vlasnika, ponoviti naredbu. Postojećem vlasniku podaci ostaju isti. U panelu završiti SMTP i probno slanje, izdavaoca i IBAN, pravne stranice, Stripe cijene i webhookove. Testirati registraciju, uplatu i isporuku računa prije prihvatanja stvarnih kupaca. Skripta uključuje produkcijske rute za Finance i plaćanje na fakturu. Ne unosi pristupne podatke, ne povezuje druge domene i ne aktivira Stripe Live.
 
