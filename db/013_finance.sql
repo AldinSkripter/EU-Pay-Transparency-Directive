@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS finance_subscriptions (
  company_id uuid PRIMARY KEY REFERENCES companies(id), checkout_id text UNIQUE, subscription_id text UNIQUE,
  plan text NOT NULL, seats int NOT NULL, interval text NOT NULL, status text NOT NULL, created_at timestamptz DEFAULT now()
 );
+ALTER TABLE finance_subscriptions ADD COLUMN IF NOT EXISTS management jsonb;
 CREATE TABLE IF NOT EXISTS finalized_invoices (
  company_id uuid NOT NULL, document_id text NOT NULL, number text NOT NULL,
  status text NOT NULL DEFAULT 'FINALIZED' CHECK(status='FINALIZED'),

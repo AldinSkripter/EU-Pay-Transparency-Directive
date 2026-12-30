@@ -19,7 +19,7 @@ export const handle = (fn) => async (req, res, next) => {
 export async function changeDocument(store, id, kind, change) {
   if (!store.pool) {
     const key = id + ':' + kind;
-    const value = change(structuredClone(store.companyDocuments.get(key) || {}));
+    const value = await change(structuredClone(store.companyDocuments.get(key) || {}));
     store.companyDocuments.set(key, structuredClone(value));
     return value;
   }
@@ -31,7 +31,7 @@ export async function changeDocument(store, id, kind, change) {
       'SELECT document FROM company_documents WHERE company_id=$1 AND kind=$2 FOR UPDATE',
       [id, kind],
     );
-    const value = change(current.rows[0]?.document || {});
+    const value = await change(current.rows[0]?.document || {},client);
     await client.query(
       'INSERT INTO company_documents(company_id,kind,document) VALUES($1,$2,$3) ON CONFLICT(company_id,kind) DO UPDATE SET document=$3,updated_at=now()',
       [id, kind, JSON.stringify(value)],

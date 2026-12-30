@@ -97,7 +97,7 @@ test('Finance 14-day invoice subscription with Stripe Tax off and pending state 
  t.after(()=>{if(prev===undefined)delete process.env.PAY_INVOICES;else process.env.PAY_INVOICES=prev});
  const db=new PGlite();t.after(()=>db.close());
  const company='11111111-1111-4111-8111-111111111111';
- await db.exec("CREATE TABLE companies(id uuid PRIMARY KEY);INSERT INTO companies VALUES('"+company+"');CREATE TABLE finance_subscriptions(company_id uuid PRIMARY KEY,checkout_id text,subscription_id text,plan text,seats int,interval text,status text,invoice_due bigint,created_at timestamptz);");
+ await db.exec("CREATE TABLE companies(id uuid PRIMARY KEY);INSERT INTO companies VALUES('"+company+"');CREATE TABLE finance_subscriptions(company_id uuid PRIMARY KEY,checkout_id text,subscription_id text,plan text,seats int,interval text,status text,invoice_due bigint,management jsonb,created_at timestamptz);");
  const posts=[];
  const send=async(url,{body})=>{
   posts.push(Object.fromEntries(body));

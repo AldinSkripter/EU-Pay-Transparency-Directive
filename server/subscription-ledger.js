@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import {customerMail} from '../shared/customer-mail.js';
 import {validatorAvailable} from './finance-einvoice.js';
 import {randomUUID,hkdfSync} from 'node:crypto';
@@ -82,7 +83,7 @@ export function billingMessage(i,templates,kind,files){
  from:{name:i.issuer.name,address:i.issuer.email},attachments:kind==='invoice'?['pdf','xml'].map(ext=>({filename:i.number.replace(/[^\w.-]/g,'_')+'.'+ext,content:Buffer.from(files[ext],'base64'),contentType:ext==='pdf'?'application/pdf':'application/xml'})):[]};
 }
 
-export function createLedger({store,control,accountKey,mail,billing,stripeFetch,render=renderSubscription}){
+export function createLedger({financeStatus,store,control,accountKey,mail,billing,stripeFetch,render=renderSubscription}){
  const db=store.pool;
  const crypt=(id,type)=>hkdfSync('sha256',accountKey,'','billing/'+id+'/'+type,32);
  const open=(row,type='payload')=>row[type]?decryptControl(row[type],crypt(row.id,type)):{};
@@ -107,13 +108,19 @@ export function createLedger({store,control,accountKey,mail,billing,stripeFetch,
    }
    const f=(await db.query('SELECT * FROM finance_subscriptions WHERE subscription_id=$1',[sid])).rows[0];
    ensure(f,'NOT_LINKED');
-   const q=financeQuote(f.plan,f.seats,f.interval);
-   return {company:f.company_id,reference:sid,net:q.chargeCents,product:'Equitensa Finance · '+f.plan.replace('finance_','')};
+   const line=v.lines?.data?.[0],price=line?.pricing?.price_details?.price||line?.price?.id;
+   const q=(f.management?.sid===sid&&f.management.prices?.[price])||financeQuote(f.plan,f.seats,f.interval);
+   return {company:f.company_id,reference:sid,net:q.chargeCents,product:'Equitensa Finance · '+q.plan.replace('finance_','')};
  }
  async function collect(id){
    const v=await stripe('invoices/'+id);
    ensure(v.id===id&&v.livemode,'STRIPE_MISMATCH');
    if(['void','uncollectible'].includes(v.status))return {void:true};
+   if(v.collection_method!=='send_invoice'&&v.status==='open'&&v.amount_remaining>0&&v.attempt_count>0){
+     const order=await resolve(v);
+     ensure(v.currency==='eur'&&v.total===order.net&&/^[^\s@,;<>]+@[^\s@,;<>]+$/.test(v.customer_email),'PAYMENT_REVIEW');
+     return {failed:true,company:order.company,product:order.product,to:v.customer_email};
+   }
    if(v.collection_method!=='send_invoice'&&v.status!=='paid')throw Error('AWAITING_CARD');
    const order=await resolve(v),company=await store.company(order.company);
    ensure(company?.country==='DE','MARKET_DISABLED');
@@ -125,10 +132,10 @@ export function createLedger({store,control,accountKey,mail,billing,stripeFetch,
    }
    return {...normalizeInvoice(v,order,company,verified),company:order.company};
  }
- let busy=false;
+ let busy=false,lastRun=null,lastFailure=null;
  async function work(){
    if(!db||busy)return;
-   busy=true;
+   busy=true;lastRun=new Date().toISOString();
    try{
      for(let count=0;count<25;count++){
        const lease=randomUUID();
@@ -149,41 +156,56 @@ export function createLedger({store,control,accountKey,mail,billing,stripeFetch,
        }
        try{
          const fresh=await collect(id);
+         if(fresh.failed){
+           i.company=fresh.company;i.product=fresh.product;i.sent??={};
+           if(!i.sent.failed){
+             ensure(!i.sending,'CHECK_SMTP');
+             ensure(await mail.mode()==='smtp','SMTP_REQUIRED');
+             i.attempt=randomUUID();i.sending='failed';await save();
+             await mail.sendBilling(customerMail('Equitensa · Zahlung fehlgeschlagen','Die Zahlung für '+fresh.product+' war nicht erfolgreich. Bitte prüfen Sie Ihre Zahlungsart im Kundenkonto oder kontaktieren Sie den Support.','Abrechnung',null),{kind:'failed',country:'DE',to:fresh.to});
+             i.sent.failed=new Date().toISOString();delete i.sending;
+           }
+           i.error='PAYMENT_FAILED';await save(-1);continue;
+         }
          if(fresh.void){i.void=true;await save(-1);continue}
          const config=readConfig(await control.read());
          if(files){
            ensure(i.company===fresh.company&&i.number===fresh.number&&i.gross===fresh.gross,'INVOICE_CHANGED');
            i.paid=i.paid||fresh.paid;
          }else{
-           i={...fresh,issuer:config.issuer,sent:{}};
+           i={...fresh,issuer:config.issuer,sent:i.sent||{},...(i.sending&&i.sending!=='failed'?{sending:i.sending,attempt:i.attempt||null}:{})};
            files=await render(i,i.issuer);
            i.format=files.format;
          }
          i.error=null;await save();
          for(let kind;(kind=nextMessage(i,Date.now()/1000));){
            ensure(await mail.mode()==='smtp','SMTP_REQUIRED');
+           ensure(!i.sending,'CHECK_SMTP');
+           i.attempt=randomUUID();i.sending=kind;await save();
            await mail.sendBilling(billingMessage(i,config.templates,kind,files),{kind,country:i.customer.country,to:i.customer.email});
-           i.sent[kind]=new Date().toISOString();
+           delete i.sending;i.sent[kind]=new Date().toISOString();
            await save();
          }
          await save(i.paid||i.sent.reminder||Date.now()/1000>=i.deadline?-1:3600);
        }catch(err){
          if(err.message==='LEASE_LOST')continue;
+         i.attempt??=randomUUID();
          i.error=/^[A-Z_]{3,48}$/.test(err.message)?err.message:'PROCESSING_FAILED';
+         if(i.sending){i.error='CHECK_SMTP';await save(-1);continue}
          await save(['NOT_LINKED','AWAITING_CARD'].includes(i.error)?60:1800);
        }
      }
    }finally{busy=false}
  }
- function run(){work().catch(()=>console.error('SUBSCRIPTION_WORKER_FAILED'))}
+ function run(){work().catch(()=>{lastFailure=new Date().toISOString();console.error('SUBSCRIPTION_WORKER_FAILED')})}
  async function enqueue(event){
-   if(!db||!event.livemode||!['invoice.finalized','invoice.paid','invoice.voided','invoice.marked_uncollectible'].includes(event.type))return;
+   if(!db||!event.livemode||!['invoice.payment_failed','invoice.finalized','invoice.paid','invoice.voided','invoice.marked_uncollectible'].includes(event.type))return;
    const o=event.data.object;
    if(!validId(o.id)||!(o.parent?.subscription_details?.subscription||o.subscription))return;
    if(event.type==='invoice.finalized'&&o.collection_method!=='send_invoice')return;
    await db.query(`INSERT INTO subscription_documents(id) VALUES($1) ON CONFLICT(id) DO UPDATE SET
      dirty=subscription_documents.lease IS NOT NULL,due_at=CASE WHEN subscription_documents.lease IS NULL THEN now() ELSE subscription_documents.due_at END`,[o.id]);
-   setImmediate(run);
+   setImmediate(()=>{if(!busy)run()});
  }
  async function list(company){
    if(!db)return [];
@@ -191,17 +213,30 @@ export function createLedger({store,control,accountKey,mail,billing,stripeFetch,
    return result.rows.map(row=>{
      const i=open(row);
      return {id:row.id,ready:row.ready,number:i.number,product:i.product,name:i.customer?.name,country:i.customer?.country,issue:i.issue,due:i.due,gross:i.gross,paid:i.paid,format:i.format,
-       status:i.void?'void':!row.ready?'review':i.paid?'paid':i.due<dateOf(Date.now()/1000)?'late':'open',...(!company?{error:i.error,sent:i.sent}:{})};
+       status:i.void?'void':!row.ready?'review':i.paid?'paid':i.due<dateOf(Date.now()/1000)?'late':'open',...(!company?{error:i.error,sent:i.sent,sending:i.sending,attempt:i.attempt||null}:{})};
    });
  }
  function admin(router,editable){
-   const view=async()=>({...readConfig(await control.read()),items:await list(),documentsReady:await ready(),mailMode:await mail.mode(),invoiceEnabled:process.env.PAY_INVOICES==='enabled'});
+   const view=async()=>({operations:{finance:financeStatus?.(),lastRun,lastFailure,busy,backup:await readFile('/var/lib/equitensa-monitor/status.json','utf8').then(JSON.parse).catch(()=>null),mailErrors:(await control.read()).emailDeliveries?.filter(e=>e.status==='failed'&&!e.test).length||0},...readConfig(await control.read()),items:await list(),documentsReady:await ready(),mailMode:await mail.mode(),invoiceEnabled:process.env.PAY_INVOICES==='enabled'});
    router.get('/invoicing',async(req,res)=>req.owner.role==='owner'?res.json(await view()):res.sendStatus(403));
    router.post('/invoicing',editable,async(req,res)=>{
      try{
        await control.mutate(s=>{updateInvoicing(s,req.body);s.audit.push({id:randomUUID(),actor:req.owner.email,action:'issuer_saved',details:{revision:s.invoicing.revision},created_at:new Date().toISOString()})});
      }catch(e){return res.status(400).json({error:e.message==='SETTINGS_CHANGED'?e.message:'INVALID_ISSUER'})}
      res.json(await view());
+   });
+   router.post('/invoicing/:id/retry',editable,async(req,res)=>{
+     const {id}=req.params;
+     if(!db||!validId(id)||req.body.checked!==true)return res.sendStatus(400);
+     const row=(await db.query('SELECT id,payload FROM subscription_documents WHERE id=$1 AND lease IS NULL',[id])).rows[0];
+     if(!row)return res.sendStatus(409);
+     const i=open(row);
+     if(req.body.attempt!==(i.attempt||null)||!i.error||i.void||i.error==='PAYMENT_FAILED'||req.body.sending!==(i.sending||null))return res.sendStatus(409);
+     await control.mutate(s=>s.audit.push({id:randomUUID(),actor:req.owner.email,action:'invoice_retry_requested',details:{id,kind:i.sending},created_at:new Date().toISOString()}));
+     delete i.sending;delete i.error;i.attempt=randomUUID();
+     const r=await db.query('UPDATE subscription_documents SET payload=$3,due_at=now() WHERE id=$1 AND payload=$2 AND lease IS NULL',[id,row.payload,seal(id,'payload',i)]);
+     if(!r.rowCount)return res.sendStatus(409);
+     setImmediate(run);res.json({ok:true});
    });
    router.post('/invoicing/:id/paid',editable,async(req,res)=>{
      const {id}=req.params;

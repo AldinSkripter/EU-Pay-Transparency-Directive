@@ -35,6 +35,15 @@ test('direct original and reminder send once to frozen recipient with actual out
  state.documents[0].payments.push({amountCents:7999});
  await assert.rejects(mail(req,'doc','reminder'),/NOT_ALLOWED/);
  assert.equal(calls.length,2);
+ const original=state.documents[0].deliveries[0];
+ req.body={retryId:original.id,checked:true};
+ await assert.rejects(mail(req,'doc','original'),/ALREADY_SENT/);
+ original.reference='unknown';req.body.checked=false;
+ await assert.rejects(mail(req,'doc','original'),/ALREADY_SENT/);
+ req.body.checked=true;
+ assert.equal((await mail(req,'doc','original')).result.retryOf,original.id);
+ await assert.rejects(mail(req,'doc','original'),/ALREADY_SENT/);
+ assert.equal(calls.length,3);
 });
 
 test('background issuance requires Pro, active access, matching approval and scheduled date',async()=>{

@@ -46,10 +46,12 @@ export function teamManagement(app,{store,released,emailPlatform,wrap}){
    if(!recipientOk(email)||email===req.session.user.email||!['editor','accountant','remove'].includes(role))return deny(res);
    const company=req.session.company;
    const user=await store.findUser(email);
-   const result=await changeDocument(store,company.id,key,doc=>{
+   const result=await changeDocument(store,company.id,key,async(doc,client)=>{
      const members=doc.members||[];
      if(role==='remove')return {members:members.filter(m=>m.email!==email)};
-     if(members.length+1>=req.financeSubscription.paidSeats||members.some(m=>m.email===email))throw Object.assign(Error('FINANCE_SEAT_UNAVAILABLE'),{status:409});
+     const row=(await client.query('SELECT * FROM finance_subscriptions WHERE company_id=$1 FOR UPDATE',[company.id])).rows[0];
+     const cap=row?.management?.sid===row?.subscription_id?row?.management?.pending?.paidSeats:null;
+     if(members.length+1>=Math.min(req.financeSubscription.paidSeats,row?.seats||0,cap??Infinity)||members.some(m=>m.email===email))throw Object.assign(Error('FINANCE_SEAT_UNAVAILABLE'),{status:409});
      return {members:[...members,{email,role,id:user?.id||null,at:new Date().toISOString()}]};
    });
    let notified=false;

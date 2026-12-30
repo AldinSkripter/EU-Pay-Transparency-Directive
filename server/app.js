@@ -189,7 +189,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
     const oldToken = sessionToken(req); if (oldToken) await store.deleteSession(hashToken(oldToken));
     await establishSession(store, res, user.id, secure); res.json({ company });
   });
-  const ledger=createLedger({store,control,accountKey,mail:emailPlatform,stripeFetch,billing:()=>effectivePayment(control,billing,demo)});
+  const ledger=createLedger({financeStatus:()=>app.locals.financeStatus,store,control,accountKey,mail:emailPlatform,stripeFetch,billing:()=>effectivePayment(control,billing,demo)});
   app.locals.subscriptionWorker=ledger.run;
   adminRoutes(app,{ledger,control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa:requireOwnerMfa});
   app.use('/api', async (req, res, next) => {

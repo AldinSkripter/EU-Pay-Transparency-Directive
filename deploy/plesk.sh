@@ -122,6 +122,14 @@ asapp npm run build
 asapp node scripts/setup-einvoice.mjs
 install -d -m 700 -o eqpayde -g eqpayde "$data/var/pay-uploads"
 asapp ln -s "$data/var/pay-uploads" var/pay-uploads
+install -d -m 700 -o eqpayde -g eqpayde "$data/var/finance-files"
+if [[ ! -e "$data/var/.finance-migrated" ]]; then
+for dir in "$base"/releases/*/var/finance-files; do
+  if [[ -d $dir && ! -L $dir ]]; then asapp rsync -r --ignore-existing "$dir/" "$data/var/finance-files/"; fi
+done
+asapp touch "$data/var/.finance-migrated"
+fi
+asapp ln -s "$data/var/finance-files" var/finance-files
 asapp node --env-file="$config" --input-type=module -e 'import pg from "pg"; const c=new pg.Client(process.env.DATABASE_URL);await c.connect();await c.query("SELECT 1");await c.end()'
 echo "[4/6] Backing up and migrating database"
 pg pg_dump -Fc eqpayde > "/var/backups/equitensa-de/$stamp.dump"
@@ -187,6 +195,25 @@ asset=$(grep -oE '/assets/[^"]+\.js' dist/index.html | sed -n '1p')
 curl -fsS --max-time 20 "https://equitensa.de$asset" -o "$work/asset"
 cmp -s "$work/asset" "dist$asset"
 trap - ERR
+install -m 700 "$src/deploy/backup.sh" /usr/local/sbin/equitensa-de-backup
+cat >/etc/systemd/system/equitensa-backup.service <<'UNIT'
+[Unit]
+After=postgresql.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/equitensa-de-backup
+UNIT
+cat >/etc/systemd/system/equitensa-backup.timer <<'UNIT'
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=15min
+Persistent=true
+[Install]
+WantedBy=timers.target
+UNIT
+systemctl daemon-reload
+systemctl enable --now equitensa-backup.timer
+systemctl start equitensa-backup.service
 echo "Equitensa $stamp installed. Securely back up $config separately from the database."
 asapp node --env-file="$config" server/admin-cli.js --setup-if-empty
 echo "Before accepting customers configure SMTP, issuer, legal pages and Stripe in Admin."

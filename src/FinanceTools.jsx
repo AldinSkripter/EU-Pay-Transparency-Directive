@@ -35,9 +35,14 @@ export function Spaces({spaces,L}){
 export function Dispatch({d,L,busy,send,reminders,enabled}){
  if(!send||d.status!=='issued'||d.cancelledBy||!['invoice','offer'].includes(d.kind)||!d.customer.email)return null;
  const tr=(d,e)=>L(d,'',e);
- const sent=kind=>d.deliveries?.find(e=>e.channel==='smtp'&&e.kind===kind);
+ const sent=kind=>d.deliveries?.findLast(e=>e.channel==='smtp'&&e.kind===kind);
  const label=e=>e.reference==='accepted'?tr('Vom Mailserver angenommen','Accepted by mail server'):tr('Versandstatus prüfen','Check send status');
  return <div className="ft-dispatch">
+  {['original','reminder'].map(kind=>{
+   const prev=sent(kind);
+   if(!prev||!(prev.reference==='unknown'||prev.reference==='pending'&&Date.parse(prev.sentAt)<Date.now()-600000))return null;
+   return <Button key={kind} secondary busy={busy} onClick={()=>window.confirm(tr('SMTP-Protokoll geprüft und kein Versand erfolgt?','Checked SMTP logs and confirmed no delivery?'))&&send(d,'send',{confirm:true,retryId:prev.id,retryKind:kind,checked:true})}>{kind==='original'?tr('Original erneut senden','Retry original'):tr('Erinnerung erneut senden','Retry reminder')}</Button>;
+  })}
   {sent('original')?<span>{label(sent('original'))} · {d.customer.email}</span>:<Button secondary busy={busy} onClick={()=>window.confirm(d.number+' → '+d.customer.email+'?')&&send(d,'send',{confirm:true})}>{tr('Original senden','Send original')} · {d.customer.email}</Button>}
   {reminders&&d.kind==='invoice'&&d.grossCents>d.payments.reduce((a,p)=>a+p.amountCents,0)&&(sent('reminder')?<span>{tr('Erinnerung','Reminder')} · {label(sent('reminder'))}</span>:<label><input type="checkbox" checked={!!enabled} disabled={busy} onChange={e=>send(d,'reminder',{enabled:e.target.checked})}/> {tr('Einmal per E-Mail erinnern, wenn nach Fälligkeit noch offen','Send one email reminder if overdue')}</label>)}
  </div>

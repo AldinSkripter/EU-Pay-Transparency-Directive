@@ -11,9 +11,10 @@ const fields={subject:'Betreff',heading:'Überschrift',body:'Nachricht',button:'
 const display={open:['Offen','Odprto'],paid:['Bezahlt','Plačano'],late:['Überfällig','Zapadlo'],review:['Prüfen','V pregled'],void:['Storniert','Stornirano']};
 function Rows({items,L,mark,english=false}){
  return <div className="sub-list">{!items.length&&<p>{english?'No invoices yet.':L('Noch keine Rechnungen.','Računov še ni.')}</p>}{items.map(i=><article key={i.id}>
-  <div><strong>{i.number||i.id}</strong><small>{i.name} · {i.product}</small>{mark&&Object.entries(i.sent||{}).map(([k,at])=><small key={k}>{english?({invoice:'Invoice',paid:'Receipt',reminder:'Reminder'})[k]:types[k]} · SMTP ✓ {new Date(at).toLocaleString(english?'en-GB':'de-DE')}</small>)}
+  <div><strong>{i.number||i.id}</strong><small>{i.name} · {i.product}</small>{mark&&Object.entries(i.sent||{}).map(([k,at])=><small key={k}>{english?({failed:'Payment failed',invoice:'Invoice',paid:'Receipt',reminder:'Reminder'})[k]:(k==='failed'?'Zahlung fehlgeschlagen':types[k])} · SMTP ✓ {new Date(at).toLocaleString(english?'en-GB':'de-DE')}</small>)}
   {mark&&!i.sent?.invoice&&i.status!=='void'&&<small>{english?'Invoice email pending':'Rechnungsversand ausstehend'}</small>}
-  {i.error&&<small role="alert">{i.error}</small>}</div>
+  {i.error&&<small role="alert">{i.error}</small>}
+  {mark&&i.error&&i.error!=='PAYMENT_FAILED'&&i.status!=='void'&&<button className="text-button" onClick={()=>mark({...i,retry:true})}>{english?'Review & retry':'Prüfen & erneut starten'}</button>}</div>
   <div>{i.gross!=null&&(i.gross/100).toLocaleString(L('de-DE','sl-SI'),{style:'currency',currency:'EUR'})}
     <small>{i.paid?new Date(i.paid*1000).toLocaleDateString(L('de-DE','sl-SI')):i.due&&(english?'Due ':L('Fällig ','Rok '))+i.due}</small></div>
   <span data-state={i.status}>{english?({open:'Open',paid:'Paid',late:'Overdue',review:'Review',void:'Void'})[i.status]:L(...display[i.status])}</span>
@@ -66,6 +67,11 @@ export function InvoiceAdmin({data,canWrite,busy,perform,onSaved}){
  {notice&&<p role="status">{notice}</p>}
  </form>
  <section className="panel">
+  <h2>{T('Betriebsstatus','Operations')}</h2>
+  <p>{T('Letzter Abrechnungslauf','Last billing run')} · {data.operations?.lastRun?new Date(data.operations.lastRun).toLocaleString():'—'} · {T('Fehler im E-Mail-Protokoll','Mail log failures')} · {data.operations?.mailErrors||0}</p>
+  {data.operations?.finance&&<p>Finance · {data.operations.finance.lastRun||'—'} · {T('Fehler','Errors')} {data.operations.finance.errors||0} · {T('Serien zur Prüfung','Series requiring review')} {data.operations.finance.blocked||0}</p>}
+  {data.operations?.lastFailure&&<p role="alert">{T('Letzter Fehler','Last failure')} · {data.operations.lastFailure}</p>}
+  <p>Backup & Restore · {data.operations?.backup?.ok&&Date.now()-Date.parse(data.operations.backup.at)<93600000?'✓':T('Prüfen','Review')} · {data.operations?.backup?.at||'—'}</p>
   <h2>{T('Automatischer Rechnungsversand','Automatic invoice delivery')}</h2>
   <div style={{display:'flex',flexWrap:'wrap',gap:10}}>{[
     ['SMTP',data.mailMode==='smtp'],
@@ -77,10 +83,10 @@ export function InvoiceAdmin({data,canWrite,busy,perform,onSaved}){
  <section className="panel"><h2>{T('Ausgestellte Rechnungen','Issued invoices')}</h2>
  <Rows items={data.items} english={en} L={de=>de} mark={i=>{if(canWrite){mark(i);authorize('')}}}/>
  {selected&&<form onSubmit={e=>{e.preventDefault();perform(async()=>{
-  await api('/admin/invoicing/'+selected.id+'/paid',{currentPassword:password});
-  mark(null);authorize('');say(T('Zahlung bei Stripe bestätigt. Der Beleg wird aktualisiert.','Payment confirmed in Stripe. The invoice is being updated.'));onSaved(await api('/admin/invoicing'));
- })}}><strong>{selected.number} · {T('Zahlung auf dem Bankkonto geprüft?','Confirmed on the bank statement?')}</strong>
+  await api('/admin/invoicing/'+selected.id+(selected.retry?'/retry':'/paid'),{currentPassword:password,checked:true,attempt:selected.attempt, sending:selected.sending||null});
+  mark(null);authorize('');say(selected.retry?T('Neu eingeplant.','Requeued.'):T('Zahlung bei Stripe bestätigt. Der Beleg wird aktualisiert.','Payment confirmed in Stripe. The invoice is being updated.'));onSaved(await api('/admin/invoicing'));
+ })}}><strong>{selected.number} · {selected.retry?T('SMTP-Protokoll geprüft und kein Versand erfolgt?','Checked SMTP logs and confirmed no delivery?'):T('Zahlung auf dem Bankkonto geprüft?','Confirmed on the bank statement?')}</strong>
  <label className="field">{T('Inhaberpasswort','Owner password')}<input type="password" required value={password} onChange={e=>authorize(e.target.value)}/></label>
- <Button busy={busy} type="submit">{T('Zahlung bei Stripe bestätigen','Confirm payment in Stripe')}</Button> <button type="button" className="text-button" onClick={()=>{mark(null);authorize('')}}>{T('Abbrechen','Cancel')}</button></form>}
+ <Button busy={busy} type="submit">{selected.retry?T('Erneut starten','Retry'):T('Zahlung bei Stripe bestätigen','Confirm payment in Stripe')}</Button> <button type="button" className="text-button" onClick={()=>{mark(null);authorize('')}}>{T('Abbrechen','Cancel')}</button></form>}
  </section></div>
 }

@@ -1,5 +1,6 @@
 import {bankFeed} from './finance-feed.js';
 import {mergeTransactions} from './finance-bank.js';
+import {financeManagement} from './finance-management.js';
 import {financeTeam,teamManagement} from './finance-team.js';
 import {financeWorker} from './finance-worker.js';
 import {financeMailer,recipientOk} from './finance-mail.js';
@@ -145,6 +146,7 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
   const vault=new FinanceFileVault({key:accountKey,demo});
   const released=!demo&&secure&&store.pool&&process.env.FINANCE_RELEASE==='enabled';
   financeTeam(app,{store,released,control,emailPlatform});
+  financeManagement(app,{store,released,getBilling,stripeFetch});
   app.use('/api/finance',async(req,res,next)=>{
     if(req.session.company.demoOnly&&!demo)return res.status(403).json({error:"FINANCE_ACCESS_DENIED"});
     if(req.delegated)return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
@@ -159,7 +161,7 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
     const row=manualTerm((await store.pool.query('SELECT * FROM finance_subscriptions WHERE company_id=$1',[req.session.company.id])).rows[0]);
     if(row?.status!=='active'&&invoiceAccess(row).paymentStatus!=='PENDING_PAYMENT'){
       if(req.financeMember)return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
-      if(req.method==='GET'&&req.path==='/')return res.json({state:financeInitial(req.session.company),demo:false,needsSubscription:true,pendingChoice:row?.status==='pending'?{plan:row.plan,cycle:row.interval,seats:row.seats}:null,subscriptionStatus:invoiceAccess(row).paymentStatus||row?.status});
+      if(req.method==='GET'&&req.path==='/')return res.json({state:financeInitial(req.session.company),demo:false,needsSubscription:true,existingContract:!!row?.subscription_id&&!["expired","canceled"].includes(row.status)&&row.subscription_id.startsWith("sub_"),pendingChoice:row?.status==='pending'?{plan:row.plan,cycle:row.interval,seats:row.seats}:null,subscriptionStatus:invoiceAccess(row).paymentStatus||row?.status});
       return res.status(402).json({error:'FINANCE_SUBSCRIPTION_REQUIRED'});
     }
     req.financeSubscription={...financeQuote(row.plan,row.seats,row.interval),status:'active',...(row.accessUntil?{manualUntil:row.accessUntil}:{}),...invoiceAccess(row)};
@@ -408,7 +410,9 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
   const mail=financeMailer({store,vault,emailPlatform,today,load,mutate});
   app.post('/api/finance/documents/:id/send',rateLimit({windowMs:60000,limit:10}),wrap(async(req,res)=>{
     if(demo||req.body.confirm!==true)fail('FINANCE_ACCESS_DENIED',403);
-    res.json(await mail(req,req.params.id,'original'));
+    const reminder=req.body.retryKind==='reminder';
+    if(reminder&&(!req.body.retryId||!financeHasFeature(req.financeSubscription.plan,'expenses')))fail('FINANCE_ACCESS_DENIED',403);
+    res.json(await mail(req,req.params.id,reminder?'reminder':'original'));
   }));
   app.post('/api/finance/documents/:id/reminder',wrap(async(req,res)=>{
     if(demo||!financeHasFeature(req.financeSubscription.plan,'expenses'))fail('FINANCE_PLAN_UPGRADE_REQUIRED',403);
@@ -421,7 +425,7 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
       return {id:d.id};
     }));
   }));
-  if(released)app.locals.financeWorker=financeWorker({store,control,emailPlatform,load,generate,issue,mail,today});
+  if(released)app.locals.financeWorker=financeWorker({health:(app.locals.financeStatus={}),store,control,emailPlatform,load,generate,issue,mail,today});
   app.post('/api/finance/datev',wrap(async(req,res)=>{
     const bytes=datev(await load(req),req.body);
     res.set({'Content-Type':'text/csv; charset=windows-1252','Content-Disposition':'attachment; filename="'+(req.body.summary?'Kontrolle':'EXTF_Buchungsstapel')+'.csv"'}).send(bytes);

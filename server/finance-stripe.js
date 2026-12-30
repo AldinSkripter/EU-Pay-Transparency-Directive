@@ -58,7 +58,7 @@ export async function financeCheckout(req,res,pool,b,send){
     const sub=await post('subscriptions',{customer:customer.id,'items[0][price]':price.id,'metadata[module]':'finance',collection_method:'send_invoice',days_until_due:14,'automatic_tax[enabled]':'false'});
     const bill=await post('invoices/'+encodeURIComponent(sub.latest_invoice)+'/finalize',{});
     if(bill.status!=='open'||bill.currency!=='eur'||bill.total!==q.chargeCents||bill.amount_due!==bill.total||!bill.due_date||!bill.hosted_invoice_url?.startsWith('https://'))throw Error('FINANCE_CHECKOUT_FAILED');
-    await client.query("INSERT INTO finance_subscriptions(company_id,checkout_id,subscription_id,plan,seats,interval,status,invoice_due) VALUES($1,$2,$3,$4,$5,$6,'pending',$7) ON CONFLICT(company_id) DO UPDATE SET checkout_id=$2,subscription_id=$3,plan=$4,seats=$5,interval=$6,status='pending',invoice_due=$7,created_at=now()",[id,bill.id,sub.id,q.plan,q.paidSeats,q.interval,bill.due_date]);
+    await client.query("INSERT INTO finance_subscriptions(company_id,checkout_id,subscription_id,plan,seats,interval,status,invoice_due) VALUES($1,$2,$3,$4,$5,$6,'pending',$7) ON CONFLICT(company_id) DO UPDATE SET management=NULL,checkout_id=$2,subscription_id=$3,plan=$4,seats=$5,interval=$6,status='pending',invoice_due=$7,created_at=now()",[id,bill.id,sub.id,q.plan,q.paidSeats,q.interval,bill.due_date]);
     await client.query('COMMIT');
     await req.onInvoiceFinalized?.(bill,sub.id);
     return res.status(201).json({url:'/finance?page=subscription',paymentStatus:'PENDING_PAYMENT'});
@@ -67,7 +67,7 @@ export async function financeCheckout(req,res,pool,b,send){
   const session=await response.json();
   if(!response.ok||!session.id||!session.url||!session.livemode)throw Error('FINANCE_CHECKOUT_FAILED');
   await client.query(`INSERT INTO finance_subscriptions(company_id,checkout_id,plan,seats,interval,status)
-    VALUES($1,$2,$3,$4,$5,'pending') ON CONFLICT(company_id) DO UPDATE SET checkout_id=$2,subscription_id=NULL,plan=$3,seats=$4,interval=$5,status='pending',created_at=now()`,
+    VALUES($1,$2,$3,$4,$5,'pending') ON CONFLICT(company_id) DO UPDATE SET management=NULL,checkout_id=$2,subscription_id=NULL,plan=$3,seats=$4,interval=$5,status='pending',created_at=now()`,
     [id,session.id,q.plan,q.paidSeats,q.interval]);
   await client.query('COMMIT');res.status(201).json({url:session.url});
  }catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}
@@ -91,9 +91,16 @@ export async function financeEvent(event,pool,b,send){
   const response=await send('https://api.stripe.com/v1/subscriptions/'+sid+'?expand[]=latest_invoice',{headers:auth(b),signal:AbortSignal.timeout(15000)});
   const sub=await response.json();
   if(!response.ok||sub.id!==sid||!sub.livemode||sub.metadata?.module!=='finance')throw Error('FINANCE_SUBSCRIPTION_MISMATCH');
-  const q=financeQuote(row.plan,row.seats,row.interval),line=sub.items.data[0],price=line?.price;
-  const valid=sub.latest_invoice?.total===q.chargeCents&&sub.items.data.length===1&&line.quantity===1&&price?.unit_amount===q.chargeCents&&price.currency==='eur'&&price.recurring?.interval===(q.interval==='annual'?'year':'month')&&price.recurring.interval_count===1;
+  const line=sub.items.data[0],price=line?.price;
+  const pending=row.management?.sid===sid&&row.management.pending;
+  const changed=pending&&pending.price===price?.id&&pending.at<=Date.now()/1000;
+  const q=changed?financeQuote(pending.plan,pending.paidSeats,row.interval):financeQuote(row.plan,row.seats,row.interval);
+  const valid=(!row.management?.pending||price?.id!==row.management.pending.price||changed)&&sub.latest_invoice?.total===q.chargeCents&&sub.items.data.length===1&&line.quantity===1&&price?.unit_amount===q.chargeCents&&price.currency==='eur'&&price.recurring?.interval===(q.interval==='annual'?'year':'month')&&price.recurring.interval_count===1;
   const status=sub.status==='canceled'?'canceled':valid&&sub.status==='active'&&sub.latest_invoice?.status==='paid'&&sub.latest_invoice.amount_paid===q.chargeCents?'active':valid&&sub.collection_method==='send_invoice'&&sub.latest_invoice?.status==='open'?'pending':'inactive';
+  if(changed&&valid){
+    delete row.management.pending;
+    await client.query('UPDATE finance_subscriptions SET plan=$2,seats=$3,management=$4 WHERE company_id=$1',[row.company_id,q.plan,q.paidSeats,JSON.stringify(row.management)]);
+  }
   await client.query('UPDATE finance_subscriptions SET status=$2,subscription_id=$3,invoice_due=$4 WHERE company_id=$1',[row.company_id,status,sid,sub.latest_invoice?.due_date??null]);
   await client.query('COMMIT');return true;
  }catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}

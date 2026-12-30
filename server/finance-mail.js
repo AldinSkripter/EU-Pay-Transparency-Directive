@@ -23,7 +23,13 @@ export function financeMailer({store,vault,emailPlatform,today,load,mutate}){
    await mutate(req,s=>{
      const doc=s.documents.find(x=>x.id===id);
      doc.deliveries??=[];
-     if(doc.deliveries.some(e=>e.channel==='smtp'&&e.kind===kind))reject('FINANCE_ALREADY_SENT');
+     const prior=doc.deliveries.findLast(e=>e.channel==='smtp'&&e.kind===kind);
+     const retry=req.body?.retryId;
+     if(prior||retry){
+       if(!prior||prior.id!==retry||req.background||req.financeMember||req.body.checked!==true||
+          !(prior.reference==='unknown'||prior.reference==='pending'&&Date.parse(prior.sentAt)<Date.now()-600000))reject('FINANCE_ALREADY_SENT');
+       event.retryOf=prior.id;
+     }
      doc.deliveries.push(event);
      if(reminder&&s.reminders)delete s.reminders[id];
      return event;
