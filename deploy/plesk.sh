@@ -113,7 +113,11 @@ echo "[3/6] Building isolated release $stamp"
 install -d -o eqpayde -g eqpayde -m 750 "$release" "$data/var"
 rsync -r --chown=eqpayde:eqpayde --owner --group --chmod=D750,F640 --exclude='/.git' --exclude='/.env*' --exclude='/node_modules' --exclude='/var' --exclude='/dist' --exclude='/coverage' "$src/" "$release/"
 cd "$release"
-asapp npm ci --prefer-offline --include=dev --no-audit --no-fund
+if ! asapp npm ci --prefer-offline --include=dev --no-audit --no-fund 2>&1 | tee "$work/npm-ci.log"; then
+  echo "npm ci failed. First errors:" >&2
+  sed -n '/^npm error/p' "$work/npm-ci.log" | sed -n '1,12p' >&2
+  exit 1
+fi
 asapp npm run build
 asapp node scripts/setup-einvoice.mjs
 install -d -m 700 -o eqpayde -g eqpayde "$data/var/pay-uploads"
