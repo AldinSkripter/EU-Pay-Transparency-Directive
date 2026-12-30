@@ -1,3 +1,5 @@
+import {salesCheck} from './sales-check.js';
+import {readFile as readBackupStatus} from 'node:fs/promises';
 import {deskAdmin} from './customer-desk.js';
 import { legalAdminRoutes } from './legal-pages.js';
 import express from 'express';
@@ -72,6 +74,15 @@ export function adminRoutes(app,{ledger,control,store,billing,demo,secure,stripe
   if(emailPlatform)emailAdminRoutes(router,{platform:emailPlatform,control,editable,demo});
   if(emailPlatform)deskAdmin(router,{store,control,editable,emailPlatform,demo});
   ledger?.admin(router,editable);
+  router.get('/sales-check',async(req,res)=>{
+    if(req.owner.role!=='owner')return res.sendStatus(403);
+    const state=await control.read();
+    const settings=state.settings||paymentDefaults(billing,demo);
+    const backup=await readBackupStatus('/var/lib/equitensa-monitor/status.json','utf8').then(JSON.parse).catch(()=>null);
+    res.json(await salesCheck({state,settings,send:stripeFetch,backup,
+      documents:!!await ledger?.ready('DE'),smtp:await emailPlatform.mode()==='smtp',
+      finance:!!app.locals.financeWorker,invoices:process.env.PAY_INVOICES==='enabled'}));
+  });
   legalAdminRoutes(router, control, editable);
   router.get('/overview',async(req,res)=>{
     const [state,overview]=await Promise.all([control.read(),store.adminOverview()]);

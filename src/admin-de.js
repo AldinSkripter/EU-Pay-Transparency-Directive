@@ -119,7 +119,6 @@ export const deUi={
   '{amount} / year':'{amount} / Jahr',
   'up to {count} employees':'bis zu {count} Beschäftigte',
   'Webhook endpoint':'Webhook-Endpunkt',
-  'One endpoint for all three markets.':'Ein Endpunkt für alle drei Märkte.',
   'Subscribe the endpoint to:':'Abonnieren Sie den Endpunkt für:',
   'EVENT RECEIVED':'EREIGNIS EMPFANGEN',
   'WAITING FOR THE FIRST EVENT':'WARTE AUF DAS ERSTE EREIGNIS',

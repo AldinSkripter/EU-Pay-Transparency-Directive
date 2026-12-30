@@ -66,12 +66,16 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
     const currentBilling=await effectivePayment(control,billing,demo,req);
     let event;
     const secrets=[currentBilling.webhookSecret,...(currentBilling.previousWebhooks||[]).filter(s=>s.expiresAt>Date.now()).map(s=>s.secret)];
-    for(const secret of secrets){try{event=verifyStripeEvent(req.body,req.get('stripe-signature'),secret);break;}catch{}}
+    let secretUsed;
+    for(const secret of secrets){try{secretUsed=secret;event=verifyStripeEvent(req.body,req.get('stripe-signature'),secret);break;}catch{}}
     if(!event || !event.id || !event.data?.object)return res.status(400).json({error:'INVALID_SIGNATURE'});
     if(typeof event.livemode==='boolean' && event.livemode!==currentBilling.secretKey?.startsWith('sk_live_'))return res.status(400).json({error:'STRIPE_ENVIRONMENT_MISMATCH'});
     const object=event.data?.object;
     await ledger.enqueue(event);
-    if(await financeEvent(event,store.pool,currentBilling,stripeFetch))return res.json({received:true});
+    const recordWebhook=()=>control.mutate(s=>{s.lastWebhook={at:new Date().toISOString(),eventId:event.id,type:event.type,live:event.livemode===true&&secretUsed===currentBilling.webhookSecret};});
+    if(await financeEvent(event,store.pool,currentBilling,stripeFetch)){
+      await recordWebhook();return res.json({received:true});
+    }
     let update;
     if(['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed'].includes(event.type)&&object.mode==='subscription'&&object.subscription){
       const paid=object.payment_status==='paid'&&event.type!=='checkout.session.async_payment_failed';
@@ -120,7 +124,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
     if (update && !await store.applyBillingEvent(event.id,update)) return res.status(409).json({error:'ORDER_NOT_LINKED'});
     if(update?.session&&update.status==='active'&&event.livemode&&typeof object.invoice==='string')
       await ledger.enqueue({livemode:true,type:'invoice.paid',data:{object:{id:object.invoice,subscription:update.subscription}}});
-    await control.mutate(s=>{s.lastWebhook={at:new Date().toISOString(),eventId:event.id,type:event.type};});
+    await recordWebhook();
     res.json({received:true});
   });
   // Machine-to-machine delivery: authenticated by a company API key, so no cookie/Origin rules apply.

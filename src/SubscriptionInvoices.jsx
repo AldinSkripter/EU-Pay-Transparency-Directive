@@ -34,6 +34,31 @@ export function SubscriptionInvoices({L,onAvailability}){
  },[onAvailability]);
  return <section className="panel sub-archive"><h2>{L('Abrechnung · Abonnements','Obračun · naročnine')}</h2>{failed?<Notice>{L('Rechnungen nicht verfügbar.','Računi niso na voljo.')}</Notice>:<Rows items={items} L={L}/>}</section>
 }
+function SalesCheck({T}){
+ const [report,setReport]=useState(null),[checking,setChecking]=useState(false),[error,setError]=useState(false);
+ const labels={impressum:'Impressum',datenschutz:'Datenschutz',agb:'AGB',avv:'AVV',smtp:'SMTP',
+  documents:T('Rechnungsaussteller, Datenbank & Validator','Issuer, database & validator'),
+  finance:'Finance',invoices:T('Kauf auf Rechnung','Invoice orders'),backup:T('Backup mit Testwiederherstellung','Backup with restore test'),
+  stripe:T('Stripe Live & 5 Jahrespreise','Stripe Live & 5 annual prices'),webhook:T('Aktiver Stripe-Endpunkt & Ereignisse','Active Stripe endpoint & events'),
+  signature:T('Live-Ereignis mit aktueller Signatur empfangen','Live event received with current signature')};
+ async function check(){
+  setChecking(true);setError(false);setReport(null);
+  try{setReport(await api('/admin/sales-check'))}catch{setError(true)}finally{setChecking(false)}
+ }
+ return <section className="panel">
+  <h2>{T('Verkaufsstart · Deutschland','Launch checks · Germany')}</h2>
+  <p>{T('Prüft die gespeicherte Konfiguration ohne Zahlung oder E-Mail-Versand. Eine Testbestellung bleibt erforderlich.','Checks saved settings without charging or emailing anyone. A test order is still required.')}</p>
+  <Button type="button" busy={checking} onClick={check}>{T('Konfiguration prüfen','Check configuration')}</Button>
+  {error&&<p role="alert">{T('Prüfung fehlgeschlagen','Check failed')}</p>}
+  {report&&<div role="status"><p>{new Date(report.at).toLocaleString()} · {Object.values(report.checks).filter(Boolean).length} / {Object.keys(report.checks).length}</p>
+   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,240px),1fr))',gap:8}}>
+    {Object.entries(report.checks).map(([id,ok])=><div key={id} style={{padding:12,borderRadius:10,background:ok?'#e1f8ef':'#fff3db',color:ok?'#105445':'#774500'}}>{ok?'✓ ':T('Prüfen · ','Review · ')}{labels[id]}</div>)}
+   </div>
+   {report.endpointError&&<p>{T('Stripe-Endpunkte konnten nicht abgerufen werden.','Unable to retrieve Stripe endpoints.')}</p>}
+   {!!report.missing.length&&<p style={{overflowWrap:'anywhere'}}>{T('Fehlende Stripe-Ereignisse','Missing Stripe events')} · {report.missing.join(', ')}</p>}
+  </div>}
+ </section>
+}
 export function InvoiceAdmin({data,canWrite,busy,perform,onSaved}){
  const {lang}=useAdminLang(),en=lang==='en',T=(de,english)=>en?english:de;
  const labelEN={name:'Company name',address:'Street and number',postalCode:'Postal code',city:'City',director:'Managing director',taxId:'Tax number',vatId:'VAT ID (DE)',bank:'Bank',iban:'IBAN',bic:'BIC',email:'Billing email',phone:'Phone (XRechnung)'};
@@ -48,7 +73,7 @@ export function InvoiceAdmin({data,canWrite,busy,perform,onSaved}){
    const result=await api('/admin/invoicing',{...settings,currentPassword:password});
    authorize('');set(result);onSaved(result);say(T('Gespeichert. Änderungen gelten für neue Dokumente und Nachrichten.','Saved for new documents and messages.'));
  })};
- return <div className="invoice-admin">
+ return <div className="invoice-admin"><SalesCheck T={T}/>
  <form onSubmit={save} className="panel">
  <h2>{T('Abrechnung · Kleinunternehmer gemäß § 19 UStG','Invoice issuer · Germany')}</h2>
  <p>Equitensa – ein Produkt von JDAxis.de</p><p>{T('Name des Inhabers als Aussteller angeben. USt-IdNr., Geschäftsführung, Bankname und BIC optional.','Enter the proprietor’s legal name. VAT ID, director, bank name and BIC optional.')}</p>
