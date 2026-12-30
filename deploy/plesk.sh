@@ -5,6 +5,11 @@ umask 027
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 unset NODE_OPTIONS NODE_PATH PGHOST PGPORT PGUSER PGDATABASE PGSERVICE
 fail() { echo "Equitensa: $*" >&2; exit 1; }
+case "$*" in
+  ""|--enable-mobile|--disable-mobile) ;;
+  *) fail "Use --enable-mobile or --disable-mobile, or omit to preserve mobile settings." ;;
+esac
+mobile_action=${1:-}
 [[ $EUID == 0 ]] || fail "Run from a root SSH session."
 cd "$(dirname "$0")/.."
 src=$PWD
@@ -146,6 +151,7 @@ rollback() {
   trap - ERR
   set +e
   echo "Deployment failed. Restoring previous service and proxy. Database migrations are retained." >&2
+  if [[ -f $work/previous.env ]]; then cp -p "$work/previous.env" "$config"; fi
   if [[ $changed == 1 ]]; then
     if [[ -f $work/old.conf ]]; then cp -p "$work/old.conf" "$proxy"; else rm -f "$proxy"; fi
     "$pleskctl" --reconfigure-domain equitensa.de
@@ -164,6 +170,18 @@ rollback() {
   exit 1
 }
 trap rollback ERR
+if [[ -n $mobile_action ]]; then
+  cp -p "$config" "$work/saved.env"
+  mv "$work/saved.env" "$work/previous.env"
+  sed '/^[[:space:]]*EQUITENSA_MOBILE[[:space:]]*=/d' "$config" > "$work/next.env"
+  if [[ $mobile_action == --enable-mobile ]]; then
+    printf '\nEQUITENSA_MOBILE=1\n' >> "$work/next.env"
+  else
+    printf '\nEQUITENSA_MOBILE=0\n' >> "$work/next.env"
+  fi
+  install -o root -g eqpayde -m 640 "$work/next.env" "$config.new"
+  mv -f "$config.new" "$config"
+fi
 install -m 644 "$src/deploy/plesk.service" "$unit"
 switch_to "$release"
 systemctl daemon-reload
@@ -188,6 +206,17 @@ nginx -t
 systemctl reload nginx
 echo "[6/6] Verifying HTTPS, database and frontend"
 probe https://equitensa.de
+if grep -qx 'EQUITENSA_MOBILE=1' "$config"; then
+  curl -fsS --max-time 15 "https://equitensa.de/oauth/consent.js?v=$stamp" -o "$work/consent.js"
+  cmp -s "$work/consent.js" server/mobile-consent.js
+  status=$(curl -sS --max-time 15 -o "$work/auth-check" -w '%{http_code}' "https://equitensa.de/api/v1/me?v=$stamp")
+  [[ $status == 401 ]]
+  grep -q '"AUTH_REQUIRED"' "$work/auth-check"
+  echo "Mobile API enabled. HTTPS consent and unauthenticated access checks passed."
+elif [[ $mobile_action == --disable-mobile ]]; then
+  status=$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "https://equitensa.de/api/v1/me?v=$stamp")
+  [[ $status == 404 ]]
+fi
 curl -fsS --max-time 20 "https://equitensa.de/?v=$stamp" -o "$work/site"
 cmp -s "$work/site" dist/index.html
 asset=$(grep -oE '/assets/[^"]+\.js' dist/index.html | sed -n '1p')
