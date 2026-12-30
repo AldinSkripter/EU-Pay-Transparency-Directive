@@ -17,4 +17,5 @@ export async function migrateSchema(pool) {
   await pool.query(await readFile(new URL('../db/014_pay_report_archive.sql', import.meta.url), 'utf8'));
   await pool.query(await readFile(new URL('../db/015_subscription_documents.sql', import.meta.url), 'utf8'));
   await pool.query(await readFile(new URL('../db/016_invoice_access.sql', import.meta.url), 'utf8'));
+  await pool.query(await readFile(new URL('../db/017_mobile.sql', import.meta.url), 'utf8'));
 }

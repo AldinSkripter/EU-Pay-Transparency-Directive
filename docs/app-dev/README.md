@@ -1,4 +1,4 @@
-> **30 December 2026 · [Current Flutter checklist](00-FLUTTER-PLAN.md)** takes precedence over older release notes. German issuer market only, DE/EN UI. Use the web API as a reference. Native session support is pending.
+> **30 December 2026 · [Current Flutter checklist](00-FLUTTER-PLAN.md)** takes precedence over older release notes. German issuer market only, DE/EN UI. Use the web API as a reference. For native login and supported operations start with [MOBILE-CONTRACT.md](MOBILE-CONTRACT.md).
 
 > Current invoice contract: [INVOICE-SYSTEM.md](INVOICE-SYSTEM.md) (v3, 15 November 2026). Read this first; it supersedes earlier narrower invoice scope below.
 
@@ -23,15 +23,15 @@ These are web-session endpoints. Mobile authentication and device integration st
 
 - Existing web backend: Express, JSON API under `/api`, company-scoped storage; PostgreSQL outside local demo.
 - Shared company identity, Pay workflows, Finance development endpoints, PDF and file downloads.
-- DE, AT, SI are selected explicitly at registration. The authenticated company determines jurisdiction. Device language must not change it.
+- Registration is DE only. The authenticated company determines jurisdiction. Device language must not change it.
 - `openapi.json` documents the **core development integration**, not a complete production mobile contract. `routes.json` inventories other routes for follow-up. Neither introduces new endpoints.
 - `smoke.mjs` exercises a disposable local demo using its own cookie, without changing a browser session.
 
 ## What is NOT ready
 
-Mobile OAuth/OIDC, PKCE, refresh-token rotation, device-session revocation, app/universal links, push delivery, production Finance permissions and live Finance billing are not implemented. `/api/v1`, `/oauth/authorize`, `/oauth/token` and a mobile entitlement endpoint do not exist. Do not build production login around the diagnostic cookie example.
+Mobile access requires EQUITENSA_MOBILE=1. See MOBILE-CONTRACT.md.
 
-Finance intentionally returns `503 FINANCE_RELEASE_NOT_ENABLED` outside isolated demo mode. Local photo/PDF OCR, structured invoice reading and validated structured TEST exports are implemented; live bank connections, direct sending and team invitations remain unavailable. See [camera and document contract](RECEIPT-CAPTURE.md) and [country-specific export scope](../FINANCE-EINVOICE-SCOPE.md). Do not advertise general legal compliance from this contract.
+Finance requires a secure PostgreSQL release with FINANCE_RELEASE=enabled outside demo.
 
 ## Start tomorrow
 

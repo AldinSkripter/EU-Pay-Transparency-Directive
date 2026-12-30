@@ -1,3 +1,4 @@
+import { mobileApi, mobileConsent } from './mobile.js';
 import {inviteRoutes,preferenceRoutes} from './customer-desk.js';
 import {stripeBuyer} from './stripe-buyer.js';
 import {payCapacity,overCapacity} from './pay-capacity.js';
@@ -51,7 +52,7 @@ import { effectivePayment } from './payment-config.js';
 import {defaultGoogle,googleForRequest} from './google-config.js';
 import {googleRoutes} from './google-auth.js';
 
-export function createApp({ store, demo = false, secret, hrFetch=fetch, secure = false, origins = [], billing = {}, control = new MemoryControlStore(), stripeFetch = fetch, googleFetch = fetch, mailer = new MemoryMailer(), emailTransportFactory, accountKey = randomBytes(32), requireOwnerMfa = secure, assistant = createAssistant() }) {
+export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1", demo = false, secret, hrFetch=fetch, secure = false, origins = [], billing = {}, control = new MemoryControlStore(), stripeFetch = fetch, googleFetch = fetch, mailer = new MemoryMailer(), emailTransportFactory, accountKey = randomBytes(32), requireOwnerMfa = secure, assistant = createAssistant() }) {
   const app = express();
   if (secure && process.env.EQUITENSA_LOCAL_PROXY==='1') app.set('trust proxy','loopback');
   const payUploads=new PayUploads({key:accountKey,demo});
@@ -60,6 +61,8 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
   app.use(helmet({ contentSecurityPolicy: secure ? undefined : false }));
   app.use(marketContext);
   legalPages(app, control);
+  if (mobile) mobileApi(app,store);
+  else app.use(['/oauth','/api/v1'],(req,res)=>res.status(404).json({error:'MOBILE_DISABLED'}));
   app.use('/api', rateLimit({ windowMs: 60_000, limit: 100, standardHeaders: 'draft-8', legacyHeaders: false,skip:req=>req.method==='PUT'&&/^\/pay-imports\/[a-f0-9-]+\/chunks\/\d+$/.test(req.path) }));
   // Provider webhooks are authenticated by the signature over the raw body.
   app.post('/api/billing/webhook',express.raw({type:'application/json',limit:'1mb'}),async(req,res)=> {
@@ -131,7 +134,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
   ingestPushRoutes(app, { store, control });
   app.use('/api', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
-    if (!['GET','HEAD','OPTIONS'].includes(req.method)) {
+    if (!req.mobileSession && !['GET','HEAD','OPTIONS'].includes(req.method)) {
       const origin = req.get('origin');
       const allowed = demo ? [ `http://${req.get('host')}`, ...origins ] : origins;
       if (!origin || !allowed.includes(origin)) return res.status(403).json({ error: 'INVALID_ORIGIN' });
@@ -198,7 +201,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
   adminRoutes(app,{ledger,control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa:requireOwnerMfa});
   app.use('/api', async (req, res, next) => {
     const token = sessionToken(req);
-    const session = token ? await store.session(hashToken(token)) : null;
+    const session = req.mobileSession || (token ? await store.session(hashToken(token)) : null);
     if (!session) return res.status(401).json({ error: 'AUTH_REQUIRED' });
     // The authenticated tenant determines data jurisdiction; the host chooses the
     // public market/language only. A user-controlled company_id is never accepted.
@@ -215,6 +218,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
     if (!req.session.user.email_verified_at && !unverifiedPaths.includes(req.path)) return res.status(403).json({ error: 'EMAIL_NOT_VERIFIED' });
     next();
   });
+  if (mobile) mobileConsent(app,store);
   payOffice(app,{store,control,demo,yearValue});
   app.use('/api',sampleGuard);
   app.use('/api',async(req,res,next)=>{

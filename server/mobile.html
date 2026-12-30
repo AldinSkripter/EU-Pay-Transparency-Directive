@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Equitensa · Mobile</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100svh;display:grid;place-items:center;padding:20px;background:radial-gradient(ellipse at top,#e5deff,transparent 65%),#f7f8fc;color:#211b38;font:16px/1.5 system-ui}
+main{width:min(100%,440px);padding:clamp(20px,5vw,36px);background:white;border:1px solid #e6e1fa;border-radius:24px;box-shadow:0 18px 64px #44337d14;overflow-wrap:anywhere}
+strong{color:#623ae4;font-size:21px;letter-spacing:-.6px}h1{font-size:26px;line-height:1.2}label{font-size:14px}input,button{display:block;width:100%;padding:13px;border-radius:12px;border:1px solid #ccc9de;font:inherit;margin:5px 0 16px}
+button{color:white;background:#603be0;border:0;font-weight:600;cursor:pointer}button:disabled{opacity:.55}#deny{color:#463c67;background:#f3f1fa;margin:0}p{color:#564f6b}#message{color:#a62339;margin-bottom:0}
+</style><script defer src="/oauth/consent.js"></script></head>
+<body><main><strong>Equitensa · Mobile</strong><h1 id="title">Anmelden</h1>
+<form hidden id="login"><label>E-Mail<input type="email" name="email" autocomplete="username" required></label>
+<label><span id="password">Passwort</span><input type="password" name="password" autocomplete="current-password" required></label>
+<label hidden id="second">2FA<input name="code" autocomplete="one-time-code"></label>
+<button id="submit">Anmelden</button></form>
+<section hidden id="consent"><b id="identity"></b><p id="details"></p>
+<button id="allow">Zugriff erlauben</button><button id="deny">Abbrechen</button></section>
+<p role="alert" id="message"></p></main></body></html>

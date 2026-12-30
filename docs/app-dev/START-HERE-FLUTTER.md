@@ -1,4 +1,4 @@
-> **30 December 2026 · [Current Flutter checklist](00-FLUTTER-PLAN.md)** takes precedence over older release notes. German issuer market only, DE/EN UI. Use the web API as a reference. Native session support is pending.
+> **30 December 2026 · [Current Flutter checklist](00-FLUTTER-PLAN.md)** takes precedence over older release notes. German issuer market only, DE/EN UI. Use the web API as a reference. For native login and supported operations start with [MOBILE-CONTRACT.md](MOBILE-CONTRACT.md).
 
 > Current invoice contract: [INVOICE-SYSTEM.md](INVOICE-SYSTEM.md) (v3, 15 November 2026). Read this first; it supersedes earlier narrower invoice scope below.
 
@@ -15,7 +15,7 @@ Changes saved in the app must appear on web after refresh, and vice versa. Real-
 ## Read in this order
 
 1. [README](README.md): current environment and release boundaries.
-2. [Mobile contract](MOBILE-CONTRACT.md): required native authentication work, not available endpoints.
+2. [Mobile contract](MOBILE-CONTRACT.md): opt-in backend and Flutter changes.
 3. [OpenAPI](openapi.json): selected implemented development API routes. Base URL ends in `/api`.
 4. [Route inventory](routes.json): additional source locations. Not a complete typed contract.
 5. [Camera/import workflow](RECEIPT-CAPTURE.md).
@@ -28,7 +28,7 @@ The ZIP is documentation, not a runnable backend or Flutter application. Request
 
 - Start the existing backend locally using repository instructions and run `node docs/app-dev/smoke.mjs`.
 - Build DE/AT/SI mock screens and the API adapter against the documented development contract.
-- Backend owner supplies a secured HTTPS staging environment and native auth contract. No URL, reusable credentials, OAuth provider or mobile client identifiers are provisioned in this handoff.
+- Backend owner supplies a secured HTTPS staging environment and native auth contract. Staging URL and test users are still required.
 - Demonstrate: authenticate, select authorized company, show modules, open Finance, create customer and draft, request server calculation, download/share PDF, then see the same draft on web.
 - Reverse the flow: edit on web, refresh in app, show the changed record. Force a revision conflict and preserve the user's unsaved input.
 - Add camera capture -> review -> upload -> expense, available only to Business/Pro.
@@ -58,4 +58,4 @@ Country is the company's registered `DE`, `AT` or `SI`, not GPS or phone languag
 - All supported countries tested; unsupported invoice cases remain blocked.
 - No payroll data, document contents, tokens or passwords in logs/crash reports.
 
-No offline write queue, push service, native authentication or full production Finance release is provided by this documentation. Complete those contracts before implementing dependent behavior. Finance tax returns/ELSTER/FinanzOnline/eDavki are intentionally out of scope; Pay transparency reports remain in scope.
+No offline write queue, push service or full production Finance release is provided by this documentation. Complete those contracts before implementing dependent behavior. Finance tax returns/ELSTER/FinanzOnline/eDavki are intentionally out of scope; Pay transparency reports remain in scope.

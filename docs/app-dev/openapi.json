@@ -3,7 +3,7 @@
   "info": {
     "title": "Equitensa core web API — development handoff",
     "version": "0.2.0",
-    "description": "Existing /api endpoints only. NOT a production mobile API. Cookie auth today; OAuth/PKCE and /api/v1 are proposed, not implemented. Some nested response schemas are intentionally provisional."
+    "description": "Existing /api endpoints only. NOT a production mobile API. Cookie auth today; For opt-in mobile access see MOBILE-CONTRACT.md and mobile-routes.json. Some nested response schemas are intentionally provisional."
   },
   "servers": [
     {
@@ -17,7 +17,7 @@
         "type": "apiKey",
         "in": "cookie",
         "name": "equitensa_session",
-        "description": "Current web session only. Native mobile authentication is not implemented."
+        "description": "Current web session only. Native apps use a separate bearer token."
       }
     },
     "schemas": {

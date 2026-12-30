@@ -5,139 +5,139 @@
       "method": "GET",
       "path": "/api/context",
       "source": "server/app.js",
-      "line": 149
+      "line": 152
     },
     {
       "method": "GET",
       "path": "/api/health",
       "source": "server/app.js",
-      "line": 150
+      "line": 153
     },
     {
       "method": "GET",
       "path": "/api/regulatory",
       "source": "server/app.js",
-      "line": 151
+      "line": 154
     },
     {
       "method": "GET",
       "path": "/api/contracts/:country",
       "source": "server/app.js",
-      "line": 158
+      "line": 161
     },
     {
       "method": "POST",
       "path": "/api/auth/register",
       "source": "server/app.js",
-      "line": 159
+      "line": 162
     },
     {
       "method": "POST",
       "path": "/api/auth/login",
       "source": "server/app.js",
-      "line": 172
+      "line": 175
     },
     {
       "method": "POST",
       "path": "/api/demo",
       "source": "server/app.js",
-      "line": 185
+      "line": 188
     },
     {
       "method": "POST",
       "path": "/api/auth/logout",
       "source": "server/app.js",
-      "line": 232
+      "line": 236
     },
     {
       "method": "GET",
       "path": "/api/me",
       "source": "server/app.js",
-      "line": 236
+      "line": 240
     },
     {
       "method": "GET",
       "path": "/api/contract-profile",
       "source": "server/app.js",
-      "line": 237
+      "line": 241
     },
     {
       "method": "GET",
       "path": "/api/analysis",
       "source": "server/app.js",
-      "line": 275
+      "line": 279
     },
     {
       "method": "GET",
       "path": "/api/integrations",
       "source": "server/app.js",
-      "line": 284
+      "line": 288
     },
     {
       "method": "GET",
       "path": "/api/employer-context",
       "source": "server/app.js",
-      "line": 288
+      "line": 292
     },
     {
       "method": "GET",
       "path": "/api/workflow",
       "source": "server/app.js",
-      "line": 293
+      "line": 297
     },
     {
       "method": "GET",
       "path": "/api/reporting-plan",
       "source": "server/app.js",
-      "line": 297
+      "line": 301
     },
     {
       "method": "POST",
       "path": "/api/workflow",
       "source": "server/app.js",
-      "line": 304
+      "line": 308
     },
     {
       "method": "GET",
       "path": "/api/import/history",
       "source": "server/app.js",
-      "line": 315
+      "line": 319
     },
     {
       "method": "POST",
       "path": "/api/import",
       "source": "server/app.js",
-      "line": 316
+      "line": 320
     },
     {
       "method": "POST",
       "path": "/api/import/quality",
       "source": "server/app.js",
-      "line": 361
+      "line": 365
     },
     {
       "method": "POST",
       "path": "/api/import/assist",
       "source": "server/app.js",
-      "line": 366
+      "line": 370
     },
     {
       "method": "POST",
       "path": "/api/import/preview",
       "source": "server/app.js",
-      "line": 376
+      "line": 380
     },
     {
       "method": "GET",
       "path": "/api/reports/:format",
       "source": "server/app.js",
-      "line": 398
+      "line": 402
     },
     {
       "method": "POST",
       "path": "/api/finance/checkout",
       "source": "server/app.js",
-      "line": 243
+      "line": 247
     },
     {
       "method": "POST",

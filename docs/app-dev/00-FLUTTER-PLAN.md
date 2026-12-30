@@ -6,10 +6,10 @@ Ovaj spisak ima prednost nad novembarskim uputama za tržište, pretplate, prist
 
 ## P0 · Šta dogovoriti odmah
 
-Jedna aplikacija, jedan korisnički identitet i isti podaci kao na webu. Pay i Finance imaju nezavisne pretplate po firmi. Sve putanje ispod su pod /api na današnjem web backendu. routes.json je inventar, openapi.json opisuje samo dio ruta. Web koristi sesijski kolačić i provjeru Origin. Nativna prijava, /api/v1 i push trenutno nisu dostupni. Nemojte koristiti HR ingest ključeve za mobilnu prijavu.
+Jedna aplikacija, jedan korisnički identitet i isti podaci kao na webu. Pay i Finance imaju nezavisne pretplate po firmi. Sve putanje ispod su pod /api na današnjem web backendu. routes.json je inventar, openapi.json opisuje samo dio ruta. Web koristi sesijski kolačić i provjeru Origin. Za nativnu prijavu i /api/v1 prvo pročitajte MOBILE-CONTRACT.md i mobile-routes.json. Push još nije dostupan. Nemojte koristiti HR ingest ključeve za mobilnu prijavu.
 
 - [ ] **Backend + Flutter** Dogovoriti staging HTTPS, bundle ID, Android application ID, povratne URL-ove i testne korisnike. Testirati s izmišljenim podacima, bez produkcijskih uplata. Za početak Flutter može koristiti lokalni lažni servis iza istih interfejsa.
-- [ ] **Backend** Implementirati i dokumentovati nativnu prijavu preko sistemskog preglednika uz Authorization Code + PKCE S256, provjerene povratne linkove, obnovu i opoziv sesije uređaja. Očuvati web provjere. Vidi MOBILE-CONTRACT.md.
+- [x] **Backend** Authorization Code + PKCE S256, fiksni povratni URI, obnova i opoziv sesije. Flutter tim još treba povezati klijent i testirati na uređajima.
 - [ ] **Backend** Isporučiti verzionirani ugovor za login, sesiju, firmu, dozvole, paginaciju, greške i sigurno ponavljanje zahtjeva. Razdvojiti stanje modula od prava korisnika. Uvesti automatizovane testove između dva klijenta.
 - [ ] **Flutter** Odvojiti konfiguraciju lokalno/staging/produkcija. Tokeni u Keychain/Keystore. Ne upisivati podatke plata, dokumente, ključeve ni tokene u logove, analitiku ili izvještaje o rušenju. Očistiti privremene datoteke nakon upotrebe i odjave.
 - [ ] **Oba tima** Kod promjene firme prekinuti stare zahtjeve i odbaciti zakašnjele odgovore. Osvježiti ekran po ulasku, povratku aplikacije i ručnom osvježavanju. Kod 401 obnoviti sesiju ili zatražiti prijavu, 402 prikazati uslov paketa, 403 odbiti pristup, 409 sačuvati lokalni unos i ponuditi ponovno učitavanje, 429 poštovati odgodu. Bez automatskog ponavljanja kupovine, izdavanja ili slanja nakon nepoznatog ishoda.
