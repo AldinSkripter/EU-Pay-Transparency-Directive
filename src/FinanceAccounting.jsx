@@ -37,7 +37,6 @@ export default function FinanceAccounting({L,s,demo,nav,onState,initial}){
    ACCOUNTING_FILE_LIMIT:tr('Lexware akzeptiert Belege bis 5 MB.','Lexware accepts files up to 5 MB.'),
    ACCOUNTING_AUTH:tr('Zugangsdaten oder Berechtigungen prüfen.','Check credentials or permissions.'),
    ACCOUNTING_RATE:tr('Anfragelimit erreicht. Später erneut versuchen.','Rate limit reached. Try again later.'),
-   ACCOUNTING_LIMIT:tr('Importgrenze erreicht. Maximal 500 Kontakte pro Firma.','Import limit reached. Up to 500 contacts per company.'),
    ACCOUNTING_INBOX:tr('Die Adresse muss zu candis.io gehören.','The address must belong to candis.io.'),
    ACCOUNTING_SMTP:tr('SMTP ist nicht eingerichtet.','SMTP is not configured.'),
    ACCOUNTING_TAX:tr('Hier werden nur deutsche Inlandsrechnungen unterstützt.','Only domestic German invoices are supported here.'),

@@ -5,8 +5,8 @@ const fail=()=>{throw Object.assign(new Error('FINANCE_INVALID_BANK_CSV'),{statu
 export function parseFinanceBankCsv(body){
   const {csv,delimiter=';',mapping,account}=body;
   if(typeof csv!=='string'||csv.length>1000000||![';',',','\t'].includes(delimiter)||typeof account!=='string'||!account.trim()||account.length>80||!mapping)fail();
-  let records;try{records=parse(csv,{columns:true,bom:true,delimiter,skip_empty_lines:true,max_record_size:10000,to:501});}catch{fail();}
-  if(!records.length||records.length>500)fail();
+  let records;try{records=parse(csv,{columns:true,bom:true,delimiter,skip_empty_lines:true,max_record_size:10000});}catch{fail();}
+  if(!records.length)fail();
   const keys=['externalId','bookedOn','amount','description'];if(keys.some(k=>typeof mapping[k]!=='string'||!Object.hasOwn(records[0],mapping[k])))fail();
   const rows=records.map(record=>{
     const externalId=String(record[mapping.externalId]).trim(),bookedOn=String(record[mapping.bookedOn]).trim(),raw=String(record[mapping.amount]).trim(),description=String(record[mapping.description]).trim();
@@ -18,4 +18,11 @@ export function parseFinanceBankCsv(body){
   });
   const unique=new Map();for(const row of rows){const old=unique.get(row.id);if(old&&JSON.stringify(old)!==JSON.stringify(row))fail();unique.set(row.id,row);}
   return [...unique.values()];
+}
+
+export function mergeTransactions(s,rows){
+s.bankTransactions??=[];let imported=0,skipped=0;
+    const existing=new Map(s.bankTransactions.map(t=>[t.id,t]));
+    for(const row of rows){const old=existing.get(row.id);if(old){if(old.amountCents!==row.amountCents||old.bookedOn!==row.bookedOn||old.description!==row.description){throw Object.assign(Error('FINANCE_BANK_CONFLICT'),{status:409})};skipped++;continue;}existing.set(row.id,row);s.bankTransactions.push(row);imported++;}
+    return {imported,skipped};
 }

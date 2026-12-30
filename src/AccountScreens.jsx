@@ -12,7 +12,7 @@ function useAction() {
 
 // Shown right after registration and whenever an unverified account signs in. The server refuses every
 // other request until the emailed link has been used.
-export function VerifyEmail({L,me,onCheck,onLogout}) {
+export function VerifyEmail({finance,L,me,onCheck,onLogout}) {
   const {busy,error,run}=useAction(),[message,setMessage]=useState('');
   return <AuthShell L={L} eyebrow="ONE LAST STEP" title={L('Bitte bestätigen Sie Ihre E-Mail-Adresse.','Prosimo, potrdite svoj e-poštni naslov.')} text={L('Wir haben Ihnen einen Bestätigungslink geschickt. Erst danach öffnet sich Ihr Arbeitsbereich.','Poslali smo vam potrditveno povezavo. Šele nato se odpre vaš delovni prostor.')}>
     <CardHead icon={MailCheck} title={L('Posteingang prüfen','Preverite prejeto pošto')} text={<>{L('Der Link wurde an','Povezava je bila poslana na')} <strong>{me.user.email}</strong> {L('gesendet und ist 24 Stunden gültig. Schauen Sie bei Bedarf im Spam-Ordner nach.','in velja 24 ur. Po potrebi preverite mapo z vsiljeno pošto.')}</>}/>
@@ -22,7 +22,7 @@ export function VerifyEmail({L,me,onCheck,onLogout}) {
     {error&&<Notice tone="error">{errorText(error,L)}</Notice>}{message&&<Notice>{message}</Notice>}
     <div className="auth-actions">
       <Button busy={busy} onClick={()=>run(async()=>{const fresh=await onCheck();if(!fresh?.user.emailVerified)setMessage(L('Noch nicht bestätigt. Öffnen Sie den Link in der E-Mail und versuchen Sie es erneut.','Še ni potrjeno. Odprite povezavo v e-pošti in poskusite znova.'));})}>{L('Ich habe bestätigt','Potrdil/a sem')}<ArrowRight size={16}/></Button>
-      <Button secondary busy={busy} onClick={()=>run(async()=>{await api('/auth/resend-verification',{});setMessage(L('Neuer Link gesendet. Der vorherige Link ist nicht mehr gültig.','Nova povezava je poslana. Prejšnja ne velja več.'));})}><RefreshCw size={15}/>{L('Link erneut senden','Ponovno pošlji povezavo')}</Button>
+      <Button secondary busy={busy} onClick={()=>run(async()=>{await api('/auth/resend-verification',{finance});setMessage(L('Neuer Link gesendet. Der vorherige Link ist nicht mehr gültig.','Nova povezava je poslana. Prejšnja ne velja več.'));})}><RefreshCw size={15}/>{L('Link erneut senden','Ponovno pošlji povezavo')}</Button>
     </div>
     <button className="text-button auth-link" onClick={onLogout}>{L('Abmelden','Odjava')}</button>
   </AuthShell>;

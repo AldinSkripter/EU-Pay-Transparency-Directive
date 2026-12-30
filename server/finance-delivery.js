@@ -30,7 +30,7 @@ export function recordExternalDelivery(d,body,actor){
  if(body.confirm!==true||!['email','portal','other'].includes(body.channel)||!email(body.recipient)||typeof body.reference!=='string'||!body.reference.trim()||body.reference.length>500)fail('FINANCE_INVALID_INPUT');
  const when=typeof body.sentAt==='string'?new Date(body.sentAt):new Date(NaN);
  if(!Number.isFinite(+when)||+when>Date.now()||+when<Date.parse(d.issuedAt))fail('FINANCE_INVALID_DATE');
- d.deliveries??=[];if(d.deliveries.length>=100)fail('FINANCE_RECORD_LIMIT');
+ d.deliveries??=[];
  const event={id:randomUUID(),channel:body.channel,recipient:body.recipient,reference:body.reference.trim(),sentAt:when.toISOString(),recordedAt:new Date().toISOString(),recordedBy:actor,status:'externally_recorded',files:d.originals.map(f=>({id:f.id,sha256:f.sha256})),demo:!!d.demo};
  const fingerprint=createHash('sha256').update(JSON.stringify([event.channel,event.recipient,event.reference,event.sentAt])).digest('hex');
  const existing=d.deliveries.find(e=>e.fingerprint===fingerprint);if(existing)return existing;

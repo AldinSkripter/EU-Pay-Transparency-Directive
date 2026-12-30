@@ -1,3 +1,4 @@
+import {financePlans,financeQuote} from '../shared/finance-plans';
 import Invitation from './Invitation';
 import PayPages,{PageLinks,pages,titleFor} from './PayPages';
 import {payRange,benefits,connections} from './payPlans';
@@ -42,12 +43,21 @@ function PublicApp() {
   const [chosen,setChosen]=useState('starter'),interval='annual',[busy,setBusy]=useState(false),[error,setError]=useState(null),[billing,setBilling]=useState(null);
   const [googlePending,setGooglePending]=useState(null),[mfa,setMfa]=useState(null),[resetToken,setResetToken]=useState(''),[banner,setBanner]=useState('');
   const {lang,L}=useLanguage();
+  const [finance,setFinance]=useState(null);
+  const financeLogin=!!finance;
   useEffect(()=>{if(me?.company?.country){setCountry(me.company.country);}},[me?.company?.country]);
   useEffect(()=> {let active=true; (async()=> {try {const ctx=await api('/context');if(!active)return;setContext(ctx);setCountry(ctx.market.country);
     const params=new URLSearchParams(location.search);
     if(params.get('home')==='1')sessionStorage.removeItem('equitensa_return_finance');
     if(params.has('login'))setView('login');
-    if(params.has('finance')){sessionStorage.setItem('equitensa_return_finance','1');setView('login');}
+    if(params.has('finance')){
+      const p=financePlans.find(p=>p.id===params.get('finance'));
+      const choice={plan:p?.id,cycle:params.get('cycle')==='annual'?'annual':'monthly'};
+      setFinance(choice);sessionStorage.removeItem('equitensa_plan');
+      if(p)sessionStorage.setItem('finance-selection',JSON.stringify(choice));
+      sessionStorage.setItem('equitensa_return_finance','1');
+      setView(p&&!params.has('verify')?'checkout':'login');
+    }
     if(params.has('reset')){setResetToken(params.get('reset'));setView('reset');history.replaceState({},'', '/');return;}
     if(params.has('verify')){try{await api('/auth/verify-email',{token:params.get('verify')});if(active)setBanner('verified');}catch{if(active)setError(new Error('INVALID_TOKEN'));}history.replaceState({},'', '/');}
     if(params.get('google')==='error'){setError(new Error(params.get('reason')||'GOOGLE_INVALID_IDENTITY'));setView('login');history.replaceState({},'', '/');}
@@ -68,7 +78,7 @@ function PublicApp() {
   const select=plan=>{setChosen(plan);setError(null);setView('checkout');window.scrollTo(0,0);};
   const demo=()=>perform(async()=>{await api('/demo',{country});setMe(await api('/me'));setView('workspace');});
   const logout=()=>perform(async()=>{await api('/auth/logout',{});setMe(null);setBanner('');setView('home');});
-  const checkMe=async()=>{const m=await api('/me');setMe(m);if(m.user.emailVerified){const pending=takePendingPlan();if(pending){setChosen(pending.plan);setView('checkout');}else setView(v=>v==='checkout'?v:'workspace');}return m;};
+  const checkMe=async()=>{const m=await api('/me');setMe(m);if(m.user.emailVerified){if(finance){setView('workspace');return m;}const pending=takePendingPlan();if(pending){setChosen(pending.plan);setView('checkout');}else setView(v=>v==='checkout'?v:'workspace');}return m;};
   useEffect(()=>{
     if(!context||slug||view!=='home')return;
     const id=location.hash.slice(1);
@@ -77,7 +87,7 @@ function PublicApp() {
     return ()=>cancelAnimationFrame(frame);
   },[context,slug,view]);
   if(!context)return <WorkspaceLoading L={L}/>;
-  const home=()=>{setSlug('');setPublicHome(true);setView('home');setError(null);sessionStorage.removeItem('equitensa_return_finance');history.replaceState({},'', '/?home=1');window.scrollTo(0,0);};
+  const home=()=>{if(finance){sessionStorage.removeItem('equitensa_return_finance');location.assign('/finance?discover=1');return;}setSlug('');setPublicHome(true);setView('home');setError(null);sessionStorage.removeItem('equitensa_return_finance');history.replaceState({},'', '/?home=1');window.scrollTo(0,0);};
   const showPricing=()=>{
     if(slug)home();
     setView('home');
@@ -104,9 +114,9 @@ function PublicApp() {
   </header>;
   const authScreen=!me&&['login','forgot','reset','google','checkout'].includes(view);
   const errorNotice=error&&<div className="global-error" role="alert"><Notice tone="error">{errorText(error,L)}<button aria-label={L('Schließen','Zapri')} className="icon-btn" onClick={()=>setError(null)}><X size={16}/></button></Notice></div>;
-  const authCtx={errorNotice,country,setCountry:c=>{setCountry(c);},onHome:home};
-  if(me&&!me.user.emailVerified&&!(publicHome&&view==='home'))return <AuthContext.Provider value={authCtx}><VerifyEmail L={L} me={me} onCheck={checkMe} onLogout={logout}/><LegalLinks L={L}/></AuthContext.Provider>;
-  return <AuthContext.Provider value={authCtx}>{view==='workspace'&&me?<><ScopedWorkspace L={L} me={me}>{(member,local)=><Workspace L={local} me={member} billing={billing} onBuy={()=>setView('plans')} onLogout={logout}/>}</ScopedWorkspace></>:<>{!authScreen&&nav}{banner==='verified'&&<div className="global-error"><Notice>{L('E-Mail-Adresse bestätigt. Vielen Dank!','E-poštni naslov je potrjen. Hvala!')}</Notice></div>}{!authScreen&&errorNotice}{view==='google'&&googlePending?<GoogleComplete L={L} pending={googlePending} busy={busy} onCancel={()=>{history.replaceState({},'', '/');setGooglePending(null);setView('login');}} submit={body=>perform(async()=>{const r=await api('/auth/google/complete',body);setMe(await api('/me'));setChosen(r.plan);setView(r.intent==='signup'?'checkout':'workspace');history.replaceState({},'', '/');})}/>:view==='home'&&slug?<PayPages slug={slug} lang={lang} L={L} select={select} showPricing={showPricing}/>:view==='home'?<Landing showPricing={showPricing} L={L} country={country} select={select} demo={context.demo&&!me?demo:null} busy={busy}/>:view==='plans'?<main className="public-section"><Pricing L={L} select={select}/><Button secondary onClick={()=>setView('workspace')}>{L('Zurück zum Arbeitsbereich','Nazaj v delovni prostor')}</Button></main>:view==='forgot'?<ForgotPassword L={L} onBack={()=>setView('login')}/>:view==='reset'?<ResetPassword L={L} token={resetToken} onDone={()=>{setResetToken('');setView('login');}}/>:view==='login'&&mfa?<MfaChallenge L={L} credentials={mfa} onCancel={()=>setMfa(null)} onSignedIn={async()=>{setMfa(null);const m=await api('/me');setMe(m);const pending=m.user.emailVerified?takePendingPlan():null;if(pending){setChosen(pending.plan);}setView(pending?'checkout':'workspace');}}/>:view==='login'?<AuthShell L={L} eyebrow="YOUR PAY EQUITY WORKSPACE" title={L('Willkommen zurück.','Dobrodošli nazaj.')} text={L('Öffnen Sie Ihren Arbeitsbereich und setzen Sie die Arbeit an Ihrem Bericht fort.','Odprite svoj delovni prostor in nadaljujte pripravo poročila.')}><CardHead title={L('Bei Equitensa anmelden','Prijava v Equitensa')} text={L('Mit Ihrem Unternehmenskonto.','S svojim poslovnim računom.')}/><AccountForm L={L} google={context.googleEnabled?()=>startGoogle('login'):null} login busy={busy} submit={body=>perform(async()=>{try{await api('/auth/login',body);}catch(e){if(e.message==='MFA_REQUIRED'){setMfa({email:body.email,password:body.password});return;}throw e;}const m=await api('/me');setMe(m);const pending=m.user.emailVerified?takePendingPlan():null;if(pending){setChosen(pending.plan);}setView(pending?'checkout':'workspace');})}/><div className="auth-links"><button className="text-button" onClick={()=>setView('forgot')}>{L('Passwort vergessen?','Ste pozabili geslo?')}</button><button className="text-button" onClick={()=>select(chosen)}>{L('Neu hier? Konto erstellen','Ste novi? Ustvarite račun')}</button></div></AuthShell>:<Checkout setChosen={setChosen} onLogin={()=>setView('login')} L={L} google={context.googleEnabled?()=>startGoogle('signup'):null} me={me} chosen={chosen} interval={interval} country={country} billing={billing} busy={busy} perform={perform} onAccount={setMe} onComplete={()=>{setView('workspace');window.history.replaceState({},'', '/');}} onBack={()=>setView(me?'workspace':'home')}/>} {!authScreen&&<footer className="pay-end">
+  const authCtx={financeLogin,errorNotice,country,setCountry:c=>{setCountry(c);},onHome:home};
+  if(me&&!me.user.emailVerified&&!(publicHome&&view==='home'))return <AuthContext.Provider value={authCtx}><VerifyEmail finance={finance} L={L} me={me} onCheck={checkMe} onLogout={logout}/><LegalLinks L={L}/></AuthContext.Provider>;
+  return <AuthContext.Provider value={authCtx}>{view==='workspace'&&me?<><ScopedWorkspace L={L} me={me}>{(member,local)=><Workspace L={local} me={member} billing={billing} onBuy={()=>setView('plans')} onLogout={logout}/>}</ScopedWorkspace></>:<>{!authScreen&&nav}{banner==='verified'&&<div className="global-error"><Notice>{L('E-Mail-Adresse bestätigt. Vielen Dank!','E-poštni naslov je potrjen. Hvala!')}</Notice></div>}{!authScreen&&errorNotice}{view==='google'&&googlePending?<GoogleComplete L={L} pending={googlePending} busy={busy} onCancel={()=>{history.replaceState({},'', '/');setGooglePending(null);setView('login');}} submit={body=>perform(async()=>{const r=await api('/auth/google/complete',body);setMe(await api('/me'));setChosen(r.plan);setView(r.intent==='signup'?'checkout':'workspace');history.replaceState({},'', '/');})}/>:view==='home'&&slug?<PayPages slug={slug} lang={lang} L={L} select={select} showPricing={showPricing}/>:view==='home'?<Landing showPricing={showPricing} L={L} country={country} select={select} demo={context.demo&&!me?demo:null} busy={busy}/>:view==='plans'?<main className="public-section"><Pricing L={L} select={select}/><Button secondary onClick={()=>setView('workspace')}>{L('Zurück zum Arbeitsbereich','Nazaj v delovni prostor')}</Button></main>:view==='forgot'?<ForgotPassword L={L} onBack={()=>setView('login')}/>:view==='reset'?<ResetPassword L={L} token={resetToken} onDone={()=>{setResetToken('');setView('login');}}/>:view==='login'&&mfa?<MfaChallenge L={L} credentials={mfa} onCancel={()=>setMfa(null)} onSignedIn={async()=>{setMfa(null);const m=await api('/me');setMe(m);const pending=m.user.emailVerified?takePendingPlan():null;if(pending){setChosen(pending.plan);}setView(pending?'checkout':'workspace');}}/>:view==='login'?<AuthShell L={L} eyebrow="YOUR PAY EQUITY WORKSPACE" title={L('Willkommen zurück.','Dobrodošli nazaj.')} text={financeLogin?L('Weiter zu Ihren Rechnungen und Belegen.','','Continue to your invoices and receipts.'):L('Öffnen Sie Ihren Arbeitsbereich und setzen Sie die Arbeit an Ihrem Bericht fort.','Odprite svoj delovni prostor in nadaljujte pripravo poročila.')}><CardHead title={L('Bei Equitensa anmelden','Prijava v Equitensa')} text={L('Mit Ihrem Unternehmenskonto.','S svojim poslovnim računom.')}/><AccountForm L={L} google={context.googleEnabled?()=>startGoogle('login'):null} login busy={busy} submit={body=>perform(async()=>{try{await api('/auth/login',body);}catch(e){if(e.message==='MFA_REQUIRED'){setMfa({email:body.email,password:body.password});return;}throw e;}const m=await api('/me');setMe(m);const pending=m.user.emailVerified?takePendingPlan():null;if(pending){setChosen(pending.plan);}setView(pending?'checkout':'workspace');})}/><div className="auth-links"><button className="text-button" onClick={()=>setView('forgot')}>{L('Passwort vergessen?','Ste pozabili geslo?')}</button><button className="text-button" onClick={()=>financeLogin&&!finance.plan?location.assign('/finance?discover=1#finance-preise'):select(chosen)}>{L('Neu hier? Konto erstellen','Ste novi? Ustvarite račun')}</button></div></AuthShell>:finance?.plan&&!me?<FinanceSignup {...{L,finance,busy,country,perform}} login={()=>setView('login')} done={setMe}/>:<Checkout setChosen={setChosen} onLogin={()=>setView('login')} L={L} google={context.googleEnabled?()=>startGoogle('signup'):null} me={me} chosen={chosen} interval={interval} country={country} billing={billing} busy={busy} perform={perform} onAccount={setMe} onComplete={()=>{setView('workspace');window.history.replaceState({},'', '/');}} onBack={()=>setView(me?'workspace':'home')}/>} {!authScreen&&<footer className="pay-end">
     <div className="pay-end-grid">
       <div><Logo onClick={home}/><p>{L('Klarheit für faire Vergütung. Für Deutschland.','','Clear insights for fair pay in Germany.')}</p></div>
       <PageLinks L={L} slug={slug} footer/>
@@ -115,6 +125,16 @@ function PublicApp() {
     </div>
     <div className="pay-end-line"><span>© {new Date().getFullYear()} Equitensa · JDAxis.de</span><span>{L('Endpreise. Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.','','Final prices. No VAT is charged under section 19 of the German VAT Act (UStG).')}</span></div>
   </footer>}{authScreen&&<LegalLinks L={L}/>}</>}</AuthContext.Provider>;
+}
+function FinanceSignup({L,finance,busy,country,perform,login,done}){
+ const p=financePlans.find(p=>p.id===finance.plan),q=financeQuote(p.id,p.includedSeats,finance.cycle);
+ const price=new Intl.NumberFormat(L('de-DE','','en-IE'),{style:'currency',currency:'EUR'}).format(q.chargeCents/100);
+ return <AuthShell L={L} title="Equitensa Finance" text={L('Eigenständig buchbar. Kein Pay-Paket erforderlich.','','Available separately. No Pay subscription required.')}>
+  <CardHead title={L('Konto erstellen','','Create account')} text={'Finance '+p.name+' · '+price+' / '+(finance.cycle==='annual'?L('Jahr','','year'):L('Monat','','month'))+' · '+L('12 Monate Mindestlaufzeit','','12-month minimum')}/>
+  <a className="text-button" href="/finance?discover=1#finance-preise">{L('Paket ändern','','Change plan')}</a>
+  <AccountForm L={L} country={country} busy={busy} submit={body=>perform(async()=>{await api('/auth/register',{...body,finance});done(await api('/me'));})}/>
+  <div className="auth-links"><button className="text-button" onClick={login}>{L('Schon ein Konto? Anmelden','','Already registered? Sign in')}</button></div>
+ </AuthShell>;
 }
 function Checkout({setChosen,onLogin,L,google,me,chosen,interval,country,billing,busy,perform,onAccount,onComplete,onBack}) {
   const [legal,consent]=useState(null);

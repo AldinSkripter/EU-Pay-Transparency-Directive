@@ -60,7 +60,6 @@ export function accountingRoutes(app,{demo,store,accountKey,vault,emailPlatform,
             if(s.contacts.some(v=>v.origin===id&&v.originId===source||
               contact.email&&v.email?.toLowerCase()===contact.email.toLowerCase()||
               v.name.toLowerCase()===contact.name.toLowerCase()&&v.postalCode===contact.postalCode))continue;
-            if(s.contacts.length>=500)reject('ACCOUNTING_LIMIT');
             s.contacts.push({...contact,id:randomUUID(),origin:id,originId:source});added++;
           }
           return {added,skipped:items.length-added};

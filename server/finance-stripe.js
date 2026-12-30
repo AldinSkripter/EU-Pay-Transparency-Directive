@@ -20,7 +20,7 @@ export async function financeCheckout(req,res,pool,b,send){
  if(req.session.company.country!=='DE')return res.status(403).json({error:'MARKET_DISABLED'});
  let q;
  try{q=financeQuote(req.body.plan,req.body.paidSeats,req.body.interval)}catch{return res.status(400).json({error:'FINANCE_INVALID_QUOTE'})}
- if(q.extraSeats||!b.secretKey?.startsWith('sk_live_')||!b.webhookSecret||!b.origin?.startsWith('https://')||b.mode!=='stripe')
+ if(!b.secretKey?.startsWith('sk_live_')||!b.webhookSecret||!b.origin?.startsWith('https://')||b.mode!=='stripe')
    return res.status(503).json({error:'FINANCE_CHECKOUT_UNAVAILABLE'});
  let invoice;
  if(req.body.invoice){
@@ -33,7 +33,7 @@ export async function financeCheckout(req,res,pool,b,send){
   await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[id]);
   const old=manualTerm((await client.query('SELECT * FROM finance_subscriptions WHERE company_id=$1 FOR UPDATE',[id])).rows[0]);
   if(old&&!['expired','canceled'].includes(old.status)){
-   if(old.status==='pending'&&old.plan===q.plan&&old.interval===q.interval){
+   if(old.status==='pending'&&old.plan===q.plan&&old.seats===q.paidSeats&&old.interval===q.interval){
     if(old.checkout_id.startsWith('in_')){
       const result=await send('https://api.stripe.com/v1/invoices/'+old.checkout_id,{headers:auth(b)});
       const bill=await result.json();

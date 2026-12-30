@@ -92,7 +92,7 @@ export function PlanSummary({L,plan,onChange,busy}) {
 }
 
 export function AuthShell({L,eyebrow,title,text,aside,children,notice,wide=false}) {
-  const {country,setCountry,onHome,errorNotice}=useContext(AuthContext);
+  const {country,setCountry,onHome,errorNotice,financeLogin}=useContext(AuthContext);
   return <div className="auth-stage">
     <header className="auth-top">
       <Logo onClick={onHome}/>
@@ -103,13 +103,13 @@ export function AuthShell({L,eyebrow,title,text,aside,children,notice,wide=false
     <aside className="auth-aside">
       <div className="auth-aside-inner">
         <div className="auth-pitch">
-          <span className="eyebrow"><ShieldCheck size={16}/> Equitensa Pay</span>
+          <span className="eyebrow"><ShieldCheck size={16}/> Equitensa {financeLogin?"Finance":"Pay"}</span>
           <h1>{title}</h1>
           <p>{text}</p>
           {aside}
         </div>
         <SignalArt/>
-        <div className="auth-deadline"><CalendarClock size={18}/><div><strong>{L('7. Juni 2027','7. junij 2027')}</strong><small>{L('Erste Berichte ab 150 Beschäftigten (Daten aus 2026).','Prva poročila od 150 zaposlenih (podatki iz leta 2026).')}</small></div></div>
+        {!financeLogin&&<div className="auth-deadline"><CalendarClock size={18}/><div><strong>{L('7. Juni 2027','7. junij 2027')}</strong><small>{L('Erste Berichte ab 150 Beschäftigten (Daten aus 2026).','Prva poročila od 150 zaposlenih (podatki iz leta 2026).')}</small></div></div>}
       </div>
     </aside>
     <main className="auth-main">
@@ -142,10 +142,11 @@ export function PasswordField({L,label,login,meter=false,hint}) {
 }
 
 export function CountryPicker({L,country,onSelect}) {
+  const {financeLogin}=useContext(AuthContext);
   const options=[['DE',L('Deutschland','Nemčija'),'DE']];
-  return <fieldset className="country-picker"><legend>{L('Land Ihres Unternehmens (Berichtsland)','Država vašega podjetja (država poročanja)')}</legend>
+  return <fieldset className="country-picker"><legend>{financeLogin?L('Firmensitz','','Registered office'):L('Land Ihres Unternehmens (Berichtsland)','Država vašega podjetja (država poročanja)')}</legend>
     <div>{options.map(([code,name])=><label key={code}><input type="radio" name="country" value={code} {...(onSelect?{checked:code===country,onChange:()=>onSelect(code)}:{defaultChecked:code===country})} required/><span><b>{code}</b>{name}<Check size={15}/></span></label>)}</div>
-    <small>{L('Bestimmt Berichtsregeln und -sprache. Später nicht änderbar; eine Gesellschaft pro Konto.','Določa pravila in jezik poročila. Pozneje ni spremenljivo; ena družba na račun.')}</small></fieldset>;
+    <small>{financeLogin?L('Eine Firma pro Konto.','','One company per account.'):L('Bestimmt Berichtsregeln und -sprache. Später nicht änderbar; eine Gesellschaft pro Konto.','Določa pravila in jezik poročila. Pozneje ni spremenljivo; ena družba na račun.')}</small></fieldset>;
 }
 
 export function AccountForm({L,login,busy,submit,country,google}) {

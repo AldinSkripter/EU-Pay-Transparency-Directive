@@ -1,3 +1,4 @@
+import {financeUrl} from './finance-scope';
 import React,{useState} from 'react';
 export default function DatevExport({documents,L}){
  const docs=documents.filter(d=>d.status==='issued'&&d.kind!=='offer');
@@ -9,7 +10,7 @@ export default function DatevExport({documents,L}){
   const fields=new FormData(e.currentTarget),summary=e.nativeEvent.submitter.value==='summary',accounts={};
   for(const key of keys)accounts[key]=Object.fromEntries(['debtor','revenue','bu'].map(k=>[k,fields.get(key+k)]));
   try{
-   const r=await fetch('/api/finance/datev',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({period,accounts,summary,client:fields.get('client'),advisor:fields.get('advisor')})});
+   const r=await fetch(financeUrl('/api/finance/datev'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({period,accounts,summary,client:fields.get('client'),advisor:fields.get('advisor')})});
    if(!r.ok)throw Error();
    const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=(summary?'Kontrolle_':'EXTF_Buchungsstapel_')+period+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
   }catch{show(true)}

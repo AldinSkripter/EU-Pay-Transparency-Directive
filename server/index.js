@@ -35,6 +35,10 @@ const port = Number(portArgument || process.env.PORT || 3000), host = process.en
 if (demo && !['127.0.0.1','localhost','::1'].includes(host)) throw new Error('Demo must bind to loopback.');
 if(store.pool){
   app.locals.subscriptionWorker();
+  if(app.locals.financeWorker){
+    const tick=()=>app.locals.financeWorker().catch(()=>console.error('Finance automation failed'));
+    tick();setInterval(tick,60000).unref();
+  }
   setInterval(app.locals.subscriptionWorker,60000).unref();
 }
 const server = app.listen(port, host, () => console.log(`Equitensa: http://${host}:${port} (${demo ? 'isolated synthetic demo' : 'PostgreSQL'})`));

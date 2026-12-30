@@ -1,10 +1,11 @@
+import {financeUrl} from './finance-scope';
 import {payFetch} from './pay-scope';
 import React from 'react';
 import {preparePayFile} from './pay-upload';
 import { ChartNoAxesCombined, ArrowRight, Check, LoaderCircle } from 'lucide-react';
 export async function api(path, body) {
   if(body?.file?.uploadId&&/^\/(import(?:\/|$)|payroll\/(?:preview|stage))/.test(path))await preparePayFile(body);
-  const response=await payFetch(`/api${path}`,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const response=await payFetch(financeUrl(`/api${path}`),body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await response.json();
   if (!response.ok) throw Object.assign(new Error(data.error),data);
   return data;

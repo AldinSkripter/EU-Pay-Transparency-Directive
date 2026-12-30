@@ -1,3 +1,8 @@
+import {bankFeed} from './finance-feed.js';
+import {mergeTransactions} from './finance-bank.js';
+import {financeTeam,teamManagement} from './finance-team.js';
+import {financeWorker} from './finance-worker.js';
+import {financeMailer,recipientOk} from './finance-mail.js';
 import {accountingRoutes} from './accounting.js';
 import {manualTerm} from '../shared/invoice-access.js';
 import {invoiceAccess} from '../shared/invoice-access.js';
@@ -139,7 +144,9 @@ function expenseFields(body,state,id){
 export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilling,stripeFetch,emailPlatform}){
   const vault=new FinanceFileVault({key:accountKey,demo});
   const released=!demo&&secure&&store.pool&&process.env.FINANCE_RELEASE==='enabled';
+  financeTeam(app,{store,released,control,emailPlatform});
   app.use('/api/finance',async(req,res,next)=>{
+    if(req.session.company.demoOnly&&!demo)return res.status(403).json({error:"FINANCE_ACCESS_DENIED"});
     if(req.delegated)return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
     if(demo){
       const path=req.path.toLowerCase().replace(/\/$/,'');
@@ -151,10 +158,12 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
     if(req.path==='/checkout'&&req.method==='POST')return financeCheckout(req,res,store.pool,await getBilling(req),stripeFetch);
     const row=manualTerm((await store.pool.query('SELECT * FROM finance_subscriptions WHERE company_id=$1',[req.session.company.id])).rows[0]);
     if(row?.status!=='active'&&invoiceAccess(row).paymentStatus!=='PENDING_PAYMENT'){
-      if(req.method==='GET'&&req.path==='/')return res.json({state:financeInitial(req.session.company),demo:false,needsSubscription:true,subscriptionStatus:invoiceAccess(row).paymentStatus||row?.status});
+      if(req.financeMember)return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
+      if(req.method==='GET'&&req.path==='/')return res.json({state:financeInitial(req.session.company),demo:false,needsSubscription:true,pendingChoice:row?.status==='pending'?{plan:row.plan,cycle:row.interval,seats:row.seats}:null,subscriptionStatus:invoiceAccess(row).paymentStatus||row?.status});
       return res.status(402).json({error:'FINANCE_SUBSCRIPTION_REQUIRED'});
     }
     req.financeSubscription={...financeQuote(row.plan,row.seats,row.interval),status:'active',...(row.accessUntil?{manualUntil:row.accessUntil}:{}),...invoiceAccess(row)};
+    if(req.financeMember&&req.financeMember.index+1>=req.financeSubscription.paidSeats)return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
     if(/\/share\/?$/i.test(req.path))return res.status(403).json({error:'FINANCE_SHARE_DISABLED'});
     next();
   });
@@ -166,11 +175,13 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
     if(!Number.isSafeInteger(req.body.revision)||req.body.revision!==s.revision)fail('FINANCE_VERSION_CONFLICT',409);
     const result=fn(s);log(s,req.session.user.id,req.path,result?.id||null);return {state:s,result};
   });
+  const feedEnabled=bankFeed(app,{released,wrap,load,mutate});
+  teamManagement(app,{store,released,emailPlatform,wrap});
   accountingRoutes(app,{demo,store,accountKey,vault,emailPlatform,load,mutate,contactFields});
-  app.get('/api/finance',wrap(async(req,res)=>{const state=await load(req);res.json({state,country:financeCountries[state.country],plans:financePlans,demo,stage:demo?'development':'production',capabilities:{recurringDrafts:true,bankCsv:true,reminderDrafts:true,structuredEInvoice:!demo&&validatorAvailable(),bankFeed:false,ocr:true,photoOcr:true,pdfOcr:true,structuredInvoiceDrafts:!demo,liveCheckout:!demo,teamInvitations:false}});}));
+  app.get('/api/finance',wrap(async(req,res)=>{const state=await load(req);res.json({state,member:req.financeMember?.role,company:{id:req.session.company.id,name:req.session.company.name,country:req.session.company.country},country:financeCountries[state.country],plans:financePlans,demo,stage:demo?'development':'production',capabilities:{recurringDrafts:true,bankCsv:true,reminderDrafts:true,structuredEInvoice:!demo&&validatorAvailable(),bankFeed:feedEnabled&&!req.financeMember&&financeHasFeature(state.subscription?.plan,'bank'),ocr:true,photoOcr:true,pdfOcr:true,structuredInvoiceDrafts:!demo,liveCheckout:!demo,teamInvitations:!!released&&!req.financeMember}});}));
   app.post('/api/finance/settings',wrap(async(req,res)=>res.json(await mutate(req,s=>{s.profile=validateFinanceProfile(req.body,s.country);s.countryConfirmed=true;}))));
   app.post('/api/finance/designs',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>{
-    s.designs??=[];if(s.designs.length>=30)fail('FINANCE_RECORD_LIMIT');
+    s.designs??=[];
     const name=text(req.body.name,60);if(!name)fail('FINANCE_INVALID_INPUT');
     const brand=validateFinanceProfile({...s.profile,country:s.country,confirmCountry:true,accent:req.body.appearance?.accent,design:req.body.appearance?.design},s.country);
     const entry={id:randomUUID(),name,appearance:{accent:brand.accent,design:brand.design},createdAt:new Date().toISOString()};s.designs.push(entry);return entry;
@@ -218,9 +229,9 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
   app.post('/api/finance/expenses/:id/attachments',wrap(async(req,res)=>{
     const state=await load(req);if(!state.expenses.some(e=>e.id===req.params.id))fail('FINANCE_NOT_FOUND',404);
     if(state.revision!==req.body.revision)fail('FINANCE_VERSION_CONFLICT',409);
-    if((state.attachments||[]).length>=50)fail('FINANCE_RECORD_LIMIT');
+
     const metadata=await vault.put(req.session.company.id,validateFinanceAttachment(req.body));
-    try{const result=await mutate(req,s=>{if(!s.expenses.some(e=>e.id===req.params.id))fail('FINANCE_NOT_FOUND',404);s.attachments??=[];if(s.attachments.length>=50)fail('FINANCE_RECORD_LIMIT');const file={...metadata,expenseId:req.params.id,uploadedAt:new Date().toISOString(),uploadedBy:req.session.user.id};s.attachments.push(file);return file;});res.status(201).json(result);}catch(error){await vault.discard(req.session.company.id,metadata.id);throw error;}
+    try{const result=await mutate(req,s=>{if(!s.expenses.some(e=>e.id===req.params.id))fail('FINANCE_NOT_FOUND',404);s.attachments??=[];const file={...metadata,expenseId:req.params.id,uploadedAt:new Date().toISOString(),uploadedBy:req.session.user.id};s.attachments.push(file);return file;});res.status(201).json(result);}catch(error){await vault.discard(req.session.company.id,metadata.id);throw error;}
   }));
   app.get('/api/finance/attachments/:id',wrap(async(req,res)=>{
     const s=await load(req),file=(s.attachments||[]).find(f=>f.id===req.params.id);if(!file)fail('FINANCE_NOT_FOUND',404);
@@ -236,9 +247,7 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
   }));
   app.post('/api/finance/bank/preview',wrap(async(req,res)=>res.json({transactions:parseFinanceBankCsv(req.body)})));
   app.post('/api/finance/bank/import',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>{
-    const rows=parseFinanceBankCsv(req.body);s.bankTransactions??=[];let imported=0,skipped=0;
-    for(const row of rows){const old=s.bankTransactions.find(t=>t.id===row.id);if(old){if(old.amountCents!==row.amountCents||old.bookedOn!==row.bookedOn||old.description!==row.description)fail('FINANCE_BANK_CONFLICT',409);skipped++;continue;}if(s.bankTransactions.length>=2000)fail('FINANCE_RECORD_LIMIT');s.bankTransactions.push(row);imported++;}
-    return {imported,skipped};
+    const rows=parseFinanceBankCsv(req.body);return mergeTransactions(s,rows);
   }))));
   app.post('/api/finance/bank/:id/allocate',wrap(async(req,res)=>res.json(await mutate(req,s=>{
     const t=(s.bankTransactions||[]).find(t=>t.id===req.params.id),d=s.documents.find(d=>d.id===req.body.documentId);if(!t||!d)fail('FINANCE_NOT_FOUND',404);
@@ -248,13 +257,13 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
     const payment={id:randomUUID(),amountCents:amount,paidOn:t.bookedOn,reference:t.externalId,bankTransactionId:t.id};d.payments.push(payment);return payment;
   }))));
   app.post('/api/finance/contacts',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>{
-    if(s.contacts.length>=500)fail('FINANCE_RECORD_LIMIT');
+
     const c={...contactFields(req.body),id:randomUUID()};s.contacts.push(c);return c;
   }))));
   app.post('/api/finance/contacts/:id',wrap(async(req,res)=>res.json(await mutate(req,s=>{const c=s.contacts.find(c=>c.id===req.params.id);if(!c)fail('FINANCE_NOT_FOUND',404);Object.assign(c,contactFields(req.body));return c;}))));
   const saveProduct=(req,s,id)=>{
     s.products??=[];const existing=id?s.products.find(p=>p.id===id):null;if(id&&!existing)fail('FINANCE_NOT_FOUND',404);
-    if(!id&&s.products.length>=1000)fail('FINANCE_RECORD_LIMIT');
+
     const sku=text(req.body.sku||'',60);if(sku&&s.products.some(p=>p.id!==id&&p.sku.toLowerCase()===sku.toLowerCase()))fail('FINANCE_DUPLICATE_PRODUCT',409);
     const item=calculateFinance([{description:req.body.name,quantity:'1',unitPrice:req.body.unitPrice,rate:req.body.rate,unit:req.body.unit}],s.country).lines[0];
     const product={id:id||randomUUID(),sku,name:item.description,unit:item.unit,unitPrice:item.unitPrice,rate:item.rate,archived:req.body.archived===true};
@@ -263,12 +272,12 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
   app.post('/api/finance/products',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>saveProduct(req,s)))));
   app.post('/api/finance/products/:id',wrap(async(req,res)=>res.json(await mutate(req,s=>saveProduct(req,s,req.params.id)))));
   app.post('/api/finance/documents/:id/duplicate',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>{
-    const source=s.documents.find(d=>d.id===req.params.id);if(!source)fail('FINANCE_NOT_FOUND',404);if(s.documents.length>=500)fail('FINANCE_RECORD_LIMIT');
+    const source=s.documents.find(d=>d.id===req.params.id);if(!source)fail('FINANCE_NOT_FOUND',404);
     const issueDate=today(),due=new Date(issueDate+'T12:00:00Z');due.setUTCDate(due.getUTCDate()+14);
     const copy={...draft({...source,issueDate,serviceDate:issueDate,dueDate:due.toISOString().slice(0,10)},s),id:randomUUID(),status:'draft',number:null,createdAt:new Date().toISOString(),payments:[],copiedFromId:source.id};s.documents.push(copy);return copy;
   }))));
   app.post('/api/finance/recurring',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>{
-    s.recurring??=[];if(s.recurring.length>=100)fail('FINANCE_RECORD_LIMIT');
+    s.recurring??=[];
     const source=s.documents.find(d=>d.id===req.body.documentId);if(!source||source.kind!=='invoice')fail('FINANCE_NOT_FOUND',404);
     const startDate=date(req.body.startDate),interval=Number(req.body.interval),paymentDays=Number(req.body.paymentDays);
     if(![1,3,12].includes(interval)||!Number.isInteger(paymentDays)||paymentDays<0||paymentDays>90)fail('FINANCE_INVALID_INPUT');
@@ -276,16 +285,18 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
     const template={kind:'invoice',contactId:source.contactId,lines:structuredClone(source.lines),appearance:{accent:brand.accent,design:structuredClone(brand.design||{})},note:source.note,taxTreatment:source.taxTreatment||'domestic',taxEvidence:{},reference:source.reference||'',einvoice:structuredClone(source.einvoice||{}),customer:{name:source.customer.name},grossCents:source.grossCents};
     const due=new Date(startDate+'T12:00:00Z');due.setUTCDate(due.getUTCDate()+paymentDays);
     draft({...template,issueDate:startDate,serviceDate:startDate,dueDate:due.toISOString().slice(0,10)},s);
-    const entry={id:randomUUID(),name:text(req.body.name||source.customer.name,100),template,startDate,nextDate:startDate,interval,paymentDays,autoOnOpen:req.body.autoOnOpen===true,period:0,paused:false,createdAt:new Date().toISOString()};s.recurring.push(entry);return entry;
+    const automatic=req.body.automatic===true;
+    if(automatic&&(demo||startDate<today()||!recipientOk(source.customer.email)||source.status!=='issued'||source.cancelledBy||source.taxTreatment!=='domestic'||source.customer.country!=='DE'||req.body.confirm!==true||!source.originals?.some(f=>f.format==='zugferd')))fail('FINANCE_AUTO_NOT_ALLOWED',422);
+    const entry={automatic,...(automatic?{approvedBy:req.session.user.id,approval:createHash('sha256').update(JSON.stringify([s.profile,source.customer])).digest('hex')}:{}),id:randomUUID(),name:text(req.body.name||source.customer.name,100),template,startDate,nextDate:startDate,interval,paymentDays,autoOnOpen:req.body.autoOnOpen===true,period:0,paused:false,createdAt:new Date().toISOString()};s.recurring.push(entry);return entry;
   }))));
   app.post('/api/finance/recurring/:id/toggle',wrap(async(req,res)=>res.json(await mutate(req,s=>{const entry=(s.recurring||[]).find(r=>r.id===req.params.id);if(!entry)fail('FINANCE_NOT_FOUND',404);entry.paused=!entry.paused;return entry;}))));
-  app.post('/api/finance/recurring/run',wrap(async(req,res)=>res.json(await mutate(req,s=>{
+  const generate=req=>mutate(req,s=>{
     const generated=[];
     for(const entry of s.recurring||[]){
-      if(entry.paused||(req.body.autoOnly===true&&!entry.autoOnOpen))continue;
+      if(entry.paused||!!entry.automatic!==!!req.background||entry.automatic&&entry.id!==req.series||(req.body.autoOnly===true&&!entry.autoOnOpen))continue;
       let count=0;
-      while(entry.nextDate<=today()&&count<12&&generated.length<50){
-        if(s.documents.length>=500)fail('FINANCE_RECORD_LIMIT');
+      while(entry.nextDate<=today()&&count<(req.background?1:12)&&generated.length<50){
+
         const due=new Date(entry.nextDate+'T12:00:00Z');due.setUTCDate(due.getUTCDate()+entry.paymentDays);
         const document={...draft({...entry.template,issueDate:entry.nextDate,serviceDate:entry.nextDate,dueDate:due.toISOString().slice(0,10)},s),id:randomUUID(),status:'draft',number:null,payments:[],createdAt:new Date().toISOString(),recurringId:entry.id,recurringPeriod:entry.period};
         s.documents.push(document);generated.push(document.id);count++;entry.period++;
@@ -293,7 +304,8 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
       }
     }
     return {generated,remaining:(s.recurring||[]).some(r=>!r.paused&&r.nextDate<=today())};
-  }))));
+  });
+  app.post('/api/finance/recurring/run',wrap(async(req,res)=>res.json(await generate(req))));
   app.get('/api/finance/documents/:id/reminder.eml',wrap(async(req,res)=>{
     const s=await load(req),d=s.documents.find(d=>d.id===req.params.id);if(!d)fail('FINANCE_NOT_FOUND',404);
     const outstanding=d.grossCents-d.payments.reduce((n,p)=>n+p.amountCents,0);
@@ -322,12 +334,12 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
   app.get('/api/finance/receivables',wrap(async(req,res)=>{const s=await load(req);res.json(financeReceivables(s.documents));}));
   app.get('/api/finance/receivables.csv',wrap(async(req,res)=>{
     const s=await load(req);const contactId=req.query.contactId;
-    if(Object.keys(req.query).some(key=>key!=='contactId'))fail('FINANCE_INVALID_INPUT');
+    if(Object.keys(req.query).some(key=>key!=='contactId'&&key!=='workspace'))fail('FINANCE_INVALID_INPUT');
     if(contactId!==undefined&&(typeof contactId!=='string'||!s.contacts.some(c=>c.id===contactId)))fail('FINANCE_NOT_FOUND',404);
     res.type('text/csv').set('Content-Disposition','attachment; filename="finance-open-items.csv"').send(receivablesCsv(financeReceivables(s.documents),contactId));
   }));
   app.post('/api/finance/documents',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>{
-    if(s.documents.length>=500)fail('FINANCE_RECORD_LIMIT');
+
     const d={...draft(req.body,s),id:randomUUID(),status:'draft',number:null,createdAt:new Date().toISOString(),payments:[]};s.documents.push(d);return d;
   }))));
   app.post('/api/finance/documents/:id/edit',wrap(async(req,res)=>res.json(await mutate(req,s=>{
@@ -339,7 +351,7 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
     const offer=s.documents.find(d=>d.id===req.params.id);if(!offer)fail('FINANCE_NOT_FOUND',404);
     if(offer.kind!=='offer'||s.documents.some(d=>d.sourceOfferId===offer.id))fail('FINANCE_ALREADY_CONVERTED',409);
     if(offer.offerTracking&&offer.offerTracking.status!=='accepted')fail('FINANCE_OFFER_TRANSITION',409);
-    if(s.documents.length>=500)fail('FINANCE_RECORD_LIMIT');
+
     const issueDate=today(),due=new Date(issueDate+'T12:00:00Z');due.setUTCDate(due.getUTCDate()+14);
     const d={...structuredClone(offer),issueDate,dueDate:due.toISOString().slice(0,10),originals:undefined,issuanceRequest:undefined,deliveries:undefined,share:undefined,offerTracking:undefined,kind:'invoice',id:randomUUID(),sourceOfferId:offer.id,status:'draft',number:null,issuer:undefined,issuedAt:undefined,demo:undefined,payments:[],createdAt:new Date().toISOString()};s.documents.push(d);return d;
   }))));
@@ -355,7 +367,7 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
     if(d.status!=='draft')fields.push('already_issued');if(format&&!validatorAvailable())fields.push('validator_unavailable');
     res.set('Cache-Control','no-store').json({country:s.country,format:format||'pdf',fields,ready:fields.length===0,demo,validationPending:!!format,revision:s.revision});
   }));
-  app.post('/api/finance/documents/:id/issue',rateLimit({windowMs:60000,limit:10}),wrap(async(req,res)=>{
+  const issue=async(req,res)=>{
     const s=await load(req),companyId=req.session.company.id;
     const d=s.documents.find(d=>d.id===req.params.id);if(!d)fail('FINANCE_NOT_FOUND',404);
     const requestKey=req.get('Idempotency-Key')??req.body.requestKey;
@@ -390,8 +402,26 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
       if(error.status)await Promise.all(originals.map(file=>vault.discard(companyId,file.id)));
       throw error;
     }
-    res.json(committed);
+    return res.json(committed);
+  };
+  app.post('/api/finance/documents/:id/issue',rateLimit({windowMs:60000,limit:10}),wrap(issue));
+  const mail=financeMailer({store,vault,emailPlatform,today,load,mutate});
+  app.post('/api/finance/documents/:id/send',rateLimit({windowMs:60000,limit:10}),wrap(async(req,res)=>{
+    if(demo||req.body.confirm!==true)fail('FINANCE_ACCESS_DENIED',403);
+    res.json(await mail(req,req.params.id,'original'));
   }));
+  app.post('/api/finance/documents/:id/reminder',wrap(async(req,res)=>{
+    if(demo||!financeHasFeature(req.financeSubscription.plan,'expenses'))fail('FINANCE_PLAN_UPGRADE_REQUIRED',403);
+    res.json(await mutate(req,s=>{
+      const d=s.documents.find(x=>x.id===req.params.id);
+      if(!d||d.status!=='issued'||d.kind!=='invoice'||d.cancelledBy||!recipientOk(d.customer.email)||d.deliveries?.some(e=>e.kind==='reminder'))fail('FINANCE_REMINDER_NOT_ALLOWED');
+      s.reminders??={};
+      if(req.body.enabled===true)s.reminders[d.id]=req.session.user.id;
+      else delete s.reminders[d.id];
+      return {id:d.id};
+    }));
+  }));
+  if(released)app.locals.financeWorker=financeWorker({store,control,emailPlatform,load,generate,issue,mail,today});
   app.post('/api/finance/datev',wrap(async(req,res)=>{
     const bytes=datev(await load(req),req.body);
     res.set({'Content-Type':'text/csv; charset=windows-1252','Content-Disposition':'attachment; filename="'+(req.body.summary?'Kontrolle':'EXTF_Buchungsstapel')+'.csv"'}).send(bytes);
@@ -468,14 +498,14 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
     const file=validateFinanceAttachment(req.body.attachment||{});
     const metadata=await vault.put(req.session.company.id,file);
     try{const result=await mutate(req,s=>{
-      s.attachments??=[];if(s.expenses.length>=500||s.attachments.length>=50)fail('FINANCE_RECORD_LIMIT');
+      s.attachments??=[];
       if(s.attachments.some(a=>a.sha256===metadata.sha256))fail('FINANCE_DUPLICATE_EXPENSE',409);
       const entry={id:randomUUID(),...expenseFields(req.body,s)};s.expenses.push(entry);
       s.attachments.push({...metadata,expenseId:entry.id,uploadedAt:new Date().toISOString(),uploadedBy:req.session.user.id});return entry;
     });res.status(201).json(result);}catch(error){await vault.discard(req.session.company.id,metadata.id);throw error;}
   }));
   app.post('/api/finance/expenses',wrap(async(req,res)=>res.status(201).json(await mutate(req,s=>{
-    if(s.expenses.length>=500)fail('FINANCE_RECORD_LIMIT');
+
     const e={id:randomUUID(),...expenseFields(req.body,s)};s.expenses.push(e);return e;
   }))));
   app.post('/api/finance/expenses/:id',wrap(async(req,res)=>res.json(await mutate(req,s=>{const e=s.expenses.find(e=>e.id===req.params.id);if(!e)fail('FINANCE_NOT_FOUND',404);Object.assign(e,expenseFields(req.body,s,e.id),{updatedAt:new Date().toISOString()});return e;}))));

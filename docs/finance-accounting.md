@@ -15,7 +15,7 @@ Der Verbindungstest liest eine Kundenseite. Schreibrechte werden erst bei einer 
 
 ## Ablauf
 
-1. Kunden synchronisieren, Einträge auswählen, fehlende Länder ergänzen und importieren. Ein Import übernimmt bis zu 50 Datensätze je Seite. Pro Firma gilt das bestehende Limit von 500 Kontakten. Bereits bekannte externe IDs, identische E-Mail-Adressen oder gleiche Namen mit gleicher Postleitzahl werden übersprungen. Vorhandene Kundendaten bleiben unverändert.
+1. Kunden synchronisieren, Einträge auswählen, fehlende Länder ergänzen und importieren. Ein Import übernimmt bis zu 50 Datensätze je Seite. Es gibt keine feste Kontaktquote pro Firma. Bereits bekannte externe IDs, identische E-Mail-Adressen oder gleiche Namen mit gleicher Postleitzahl werden übersprungen. Vorhandene Kundendaten bleiben unverändert.
 2. Unter Verkauf eine ausgestellte Rechnung mit archiviertem ZUGFeRD-PDF oder XRechnung-XML wählen. Entwürfe, Stornos, Testbelege und reine PDF-Rechnungen sind ausgeschlossen.
 3. Ziel und Rechnungsnummer prüfen und bestätigen. Nur die archivierte Originaldatei wird versandt. Eine erfolgreiche Übertragung ersetzt keine Prüfung und Buchung im Zielsystem.
 4. Bei unklarem Status den Beleg im Zielsystem anhand der Rechnungsnummer und gegebenenfalls der externen ID abgleichen. Nach einem Übertragungsversuch bleibt die Kombination aus Rechnung und Dienst gesperrt. Fehlende Anhänge beim vorhandenen Beleg manuell ergänzen. Auch nach Löschen des Schlüssels bleibt die Übertragungshistorie erhalten.

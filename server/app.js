@@ -161,7 +161,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
     const user = { id: randomUUID(), company_id: company.id, email: email.trim().toLowerCase(), password_hash: await hashPassword(password), role: 'hr_manager', email_verified_at: null };
     const receipt=await consent(req,res,control,demo,company,user,'register');if(!receipt)return;
     await store.createAccount(company,user,receipt);
-    await account.sendToken(user, 'verify', country, req.get('origin'));
+    await account.sendToken(user, 'verify', country, req.get('origin'),req.body.finance);
     await establishSession(store, res, user.id, secure);
     res.status(201).json({ company });
   });
@@ -214,7 +214,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
   payOffice(app,{store,control,demo,yearValue});
   app.use('/api',sampleGuard);
   app.use('/api',async(req,res,next)=>{
-    if(/^\/(me|auth|billing|subscription-invoices|finance|account|brand|legal)(\/|$)/i.test(req.path))return next();
+    if(/^\/(me|auth|billing|subscription-invoices|finance-spaces|finance|account|brand|legal)(\/|$)/i.test(req.path))return next();
     const order=await store.activeOrder(req.session.company.id);
     if(/^\/integrations\/direct\/[^/]+\/delete$/.test(req.path))return next();
     if(invoiceAccess(order).paymentStatus==='PAYMENT_REQUIRED'||order?.status==='past_due')

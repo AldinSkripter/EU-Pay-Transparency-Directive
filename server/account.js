@@ -15,10 +15,10 @@ export function createAccountService({ store, mailer, accountKey, emailPlatform 
   const sealed = secret => encryptControl({ secret }, accountKey);
   const opened = value => decryptControl(value, accountKey).secret;
 
-  async function sendToken(user, kind, country, origin) {
+  async function sendToken(user, kind, country, origin, selection) {
     const token = randomBytes(32).toString('hex'), verify = kind === 'verify';
     await store.saveUserToken(hashToken(token), user.id, verify ? 'verify_email' : 'reset_password', new Date(Date.now() + (verify ? 24 : 1) * 3600_000));
-    const link=`${origin}/?${verify ? 'verify' : 'reset'}=${token}`;
+    const link=`${origin}/?${verify ? 'verify' : 'reset'}=${token}`+(verify&&/^finance_(start|business|pro)$/.test(selection?.plan)&&["annual","monthly"].includes(selection.cycle)?"&finance="+selection.plan+"&cycle="+selection.cycle:"");
     try {
       if(emailPlatform){const company=await store.company(user.company_id);return await emailPlatform.sendAccount({kind,country,link,company:company?.name,email:user.email,userId:user.id});}
       await mailer.send({ to: user.email, ...accountMail(kind, country, link) });return {status:'accepted'};
@@ -84,7 +84,7 @@ export function createAccountService({ store, mailer, accountKey, emailPlatform 
     const reauth = async (req, user) => !user.password_hash || (typeof req.body.password === 'string' && req.body.password.length <= 128 && await verifyPassword(req.body.password, user.password_hash));
     app.post('/api/auth/resend-verification', authLimit, async (req, res) => {
       const user = await store.findUserById(req.session.user.id);
-      if (!user.email_verified_at) {const delivery=await sendToken(user, 'verify', req.session.company.country, req.get('origin'));if(delivery?.status==='failed')return res.status(503).json({error:'EMAIL_DELIVERY_FAILED'});}
+      if (!user.email_verified_at) {const delivery=await sendToken(user, 'verify', req.session.company.country, req.get('origin'),req.body?.finance);if(delivery?.status==='failed')return res.status(503).json({error:'EMAIL_DELIVERY_FAILED'});}
       res.json({ ok: true });
     });
     app.post('/api/auth/password', authLimit, async (req, res) => {

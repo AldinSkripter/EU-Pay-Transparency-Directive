@@ -1,3 +1,4 @@
+import {financeUrl} from './finance-scope';
 import {Disclaimer} from './Contracts';
 import {taxProblemLabels} from '../shared/finance-tax';
 import React,{useState} from 'react';
@@ -6,7 +7,7 @@ import {Field} from './ui';
 export default function FinanceEinvoice({draft,setDraft,country,L,disabled,demo}) {
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[success,setSuccess]=useState('');
  const download=async format=>{setBusy(true);setError('');setSuccess('');try{
-   const r=await fetch('/api/finance/einvoice-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...draft,format})});
+   const r=await fetch(financeUrl('/api/finance/einvoice-preview'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...draft,format})});
    if(!r.ok){const e=await r.json();const labels={'issuer.name':L('Firmenname','Naziv podjetja'),'issuer.address':L('Firmenadresse','Naslov podjetja'),'issuer.postalCode':L('Postleitzahl','Poštna številka'),'issuer.city':L('Firmensitz','Kraj podjetja'),'issuer.iban':'IBAN','issuer.email':L('E-Mail der Firma','E-pošta podjetja'),'issuer.vatId':'USt-ID / UID','customer.vatId':L('UID des Kunden (ebInterface-Testprofil)','ID za DDV stranke (testni profil ebInterface)'),'customer.name':L('Kundenname','Naziv stranke'),'customer.address':L('Kundenadresse','Naslov stranke'),'customer.postalCode':L('PLZ des Kunden','Poštna številka stranke'),'customer.city':L('Ort des Kunden','Kraj stranke'),'customer.email':L('E-Mail des Kunden','E-pošta stranke'),buyerReference:L('Bestellnummer / Käuferreferenz','Referenca kupca'),contactName:L('Ansprechpartner','Kontaktna oseba'),contactPhone:L('Telefon','Telefon'),unitCode:L('Einheit: h, Stk., kos, kg, m, Tag oder Pauschal','Enota: h, kos, kg, m, dan ali Pauschal'),private_domestic_b2b_only:L('Nur private Geschäftskunden im gleichen Land','Samo zasebna podjetja v isti državi')};
      if(e.error==='FINANCE_EINVOICE_FIELDS')throw Error((e.fields||[]).map(f=>taxProblemLabels[f]?L(...taxProblemLabels[f]):labels[f]||f).join(' · '));
      throw Error(e.error==='FINANCE_VALIDATOR_UNAVAILABLE'?L('Validator ist auf diesem Server noch nicht installiert.','Validator na tem strežniku še ni nameščen.'):L('Die Datei hat die Prüfung nicht bestanden oder der Dienst ist ausgelastet. Angaben prüfen und erneut versuchen.','Datoteka ni prestala preverjanja ali je storitev zasedena. Preverite podatke in poskusite znova.'));

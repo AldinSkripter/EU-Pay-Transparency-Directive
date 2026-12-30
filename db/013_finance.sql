@@ -30,20 +30,32 @@ BEGIN
 END $$;
 CREATE OR REPLACE TRIGGER register_invoice AFTER INSERT OR UPDATE ON company_documents FOR EACH ROW EXECUTE FUNCTION register_finalized();
 CREATE OR REPLACE FUNCTION lock_finance() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE prior jsonb; current_doc jsonb; mutable text[]:=ARRAY['payments','deliveries','share','cancelledBy'];
+DECLARE mutable text[]:=ARRAY['payments','deliveries','share','cancelledBy'];
 BEGIN
  IF TG_TABLE_NAME='legal_acceptances' THEN RAISE EXCEPTION 'Immutable acceptance'; END IF;
  IF OLD.kind='finance_v1' THEN
-   FOR prior IN SELECT value FROM jsonb_array_elements(OLD.document->'documents')
-      WHERE value->>'status'='issued' AND value->>'kind'<>'offer' LOOP
-     IF TG_OP='DELETE' OR NEW.company_id<>OLD.company_id OR NEW.kind<>OLD.kind THEN RAISE EXCEPTION 'Immutable invoice'; END IF;
-     SELECT value INTO STRICT current_doc FROM jsonb_array_elements(NEW.document->'documents') WHERE value->>'id'=prior->>'id';
-     IF (prior - mutable) IS DISTINCT FROM (current_doc - mutable)
-       OR (prior ? 'cancelledBy' AND prior->'cancelledBy' IS DISTINCT FROM current_doc->'cancelledBy')
-       OR (current_doc ? 'cancelledBy' AND NOT EXISTS (SELECT FROM jsonb_array_elements(NEW.document->'documents') r
-        WHERE r->>'id'=current_doc->>'cancelledBy' AND r->>'reversalOf'=prior->>'id' AND r->>'status'='issued'))
-       THEN RAISE EXCEPTION 'Immutable invoice'; END IF;
-   END LOOP;
+   -- Compare all frozen invoices in one join instead of scanning the new array per invoice.
+   IF TG_OP='DELETE' OR NEW.company_id<>OLD.company_id OR NEW.kind<>OLD.kind THEN
+     IF EXISTS (SELECT FROM jsonb_array_elements(OLD.document->'documents') d
+       WHERE d->>'status'='issued' AND d->>'kind'<>'offer') THEN
+       RAISE EXCEPTION 'Immutable invoice';
+     END IF;
+   ELSIF EXISTS (
+     WITH updated AS MATERIALIZED (
+       SELECT value AS doc, value->>'id' AS id FROM jsonb_array_elements(NEW.document->'documents')
+     )
+     SELECT FROM jsonb_array_elements(OLD.document->'documents') prior
+       LEFT JOIN updated current_doc ON current_doc.id=prior->>'id'
+       LEFT JOIN updated reversal ON reversal.id=current_doc.doc->>'cancelledBy'
+     WHERE prior->>'status'='issued' AND prior->>'kind'<>'offer'
+       AND ((prior - mutable) IS DISTINCT FROM (current_doc.doc - mutable)
+         OR (prior ? 'cancelledBy' AND prior->'cancelledBy' IS DISTINCT FROM current_doc.doc->'cancelledBy')
+         OR (current_doc.doc ? 'cancelledBy' AND (reversal.doc->>'reversalOf' IS DISTINCT FROM prior->>'id'
+           OR reversal.doc->>'status' IS DISTINCT FROM 'issued')))
+     UNION ALL
+     SELECT FROM updated GROUP BY id HAVING count(*)>1
+   ) THEN RAISE EXCEPTION 'Immutable invoice';
+   END IF;
  END IF;
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;

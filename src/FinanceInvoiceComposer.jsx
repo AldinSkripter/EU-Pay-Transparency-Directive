@@ -1,3 +1,4 @@
+import {financeUrl} from './finance-scope';
 import {Disclaimer} from './Contracts';
 import {zeroTax} from '../shared/finance-tax';
 import FinanceTaxTreatment from './FinanceTaxTreatment';
@@ -17,7 +18,7 @@ export default function FinanceInvoiceComposer({demo,draft,setDraft,savedDocumen
   const [customize,setCustomize]=useState(false),[canvas,setCanvas]=useState(false),[expanded,setExpanded]=useState(false);
   useEffect(()=>{const key=e=>{if(e.key==='Escape')setExpanded(false);};document.addEventListener('keydown',key);return()=>document.removeEventListener('keydown',key);},[]);
   const [preview,setPreview]=useState(null),[checking,setChecking]=useState(false),[invalid,setInvalid]=useState(false);
-  useEffect(()=>{setInvalid(false);setChecking(!!draft.contactId);if(!draft.contactId){setPreview(null);return;}const abort=new AbortController();const timeout=setTimeout(async()=>{setChecking(true);try{const r=await fetch('/api/finance/preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft),signal:abort.signal});const data=await r.json();if(!abort.signal.aborted){setPreview(r.ok?data.document:null);setInvalid(!r.ok);}}catch(e){if(e.name!=='AbortError')setInvalid(true);}finally{if(!abort.signal.aborted)setChecking(false);}},350);return()=>{clearTimeout(timeout);abort.abort();};},[draft]);
+  useEffect(()=>{setInvalid(false);setChecking(!!draft.contactId);if(!draft.contactId){setPreview(null);return;}const abort=new AbortController();const timeout=setTimeout(async()=>{setChecking(true);try{const r=await fetch(financeUrl('/api/finance/preview'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(draft),signal:abort.signal});const data=await r.json();if(!abort.signal.aborted){setPreview(r.ok?data.document:null);setInvalid(!r.ok);}}catch(e){if(e.name!=='AbortError')setInvalid(true);}finally{if(!abort.signal.aborted)setChecking(false);}},350);return()=>{clearTimeout(timeout);abort.abort();};},[draft]);
   const edit=(i,key,value)=>setDraft(d=>({...d,lines:d.lines.map((l,j)=>j===i?{...l,[key]:value}:l)}));
   const move=(i,delta)=>setDraft(d=>{const lines=[...d.lines];[lines[i],lines[i+delta]]=[lines[i+delta],lines[i]];return {...d,lines};});
   const design={template:'signature',font:'sans',density:'comfortable',logoPosition:'right',textColor:'#272238',surfaceColor:'#f4f1fc',fontSize:10,logoWidth:100,pageMargin:45,blocks:[],...profile.design,...draft.appearance?.design};

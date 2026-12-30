@@ -1,0 +1,24 @@
+.pricing-grid.pay-five.finance-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:40px}
+.fe-page .finance-three .pricing-card{padding:28px;min-width:0}
+.fe-page .finance-three .price{font-size:clamp(28px,3vw,40px)}
+.fe-page .finance-three .tick{display:flex;align-items:flex-start;gap:10px;font-size:15px;line-height:1.55}
+.finance-three .tick svg{flex:none;margin-top:4px;color:#6847e7}
+.fe-launch a.btn{text-decoration:none}
+.ft-team,.ft-ledger{margin-block:18px;min-width:0}
+.ft-team form,.ft-team>div,.ft-dispatch{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-block:12px;overflow-wrap:anywhere}
+.ft-team select,.ft-ledger button{border:1px solid #ddd7f3;background:#faf9ff;padding:10px;border-radius:10px;color:#463594;cursor:pointer}
+.ft-dispatch{padding:12px 16px;background:#f7f6ff;border-radius:12px;font-size:14px}
+.ft-dispatch .btn{height:auto;white-space:normal;overflow-wrap:anywhere}
+.ft-ledger>div{overflow:auto}
+.ft-ledger table{width:100%;text-align:right;font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+.ft-ledger :is(td,th){padding:9px;border-bottom:1px solid #eeeaf6;text-align:right}
+.ft-ledger tbody tr:last-child{font-weight:bold;background:#f4f2ff}
+@media(max-width:900px){.pricing-grid.pay-five.finance-three{grid-template-columns:1fr;gap:32px}}
+
+.fs-plan-grid.finance-three .fs-plan{gap:10px;padding:22px;text-align:left}
+.fs-plan-grid.finance-three .fs-plan>p,.fs-plan-grid.finance-three .fs-plan-invoice{min-height:0;margin:0}
+.fs-plan-grid.finance-three .fs-plan-choose{margin-block:4px}
+.fs-plan-grid.finance-three .fs-plan-seats{padding-top:10px;margin:0}
+.fs-plan-grid.finance-three .fs-format{font-size:13px;font-weight:650;color:#5a40b6;line-height:1.55}
+.fs-plan-grid.finance-three ul{margin:0;gap:8px}
+.ft-team select{max-width:100%}
