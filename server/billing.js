@@ -33,6 +33,7 @@ export function billingRoutes(app, {store,demo,billing,getBilling=async()=>({...
     if(req.body.contractVersion!==contractVersion)return res.status(400).json({error:'CONTRACT_ACCEPTANCE_REQUIRED'});
     const existing=await store.activeOrder(req.session.company.id);
     if(req.body.invoice && !sandbox && process.env.PAY_INVOICES!=='enabled')return res.status(503).json({error:'INVOICE_DISABLED'});
+    if(existing?.mode==='manual'&&existing.status==='active')return res.status(409).json({error:'SUBSCRIPTION_ALREADY_EXISTS'});
     if (existing?.mode==='stripe' && !(req.body.invoice && existing.status==='awaiting_payment') && !['cancelled','canceled','incomplete_expired'].includes(existing.status)) return res.status(409).json({error:'SUBSCRIPTION_ALREADY_EXISTS'});
     if (!sandbox && (billing.mode!=='stripe' || !billing.secretKey || !billing.webhookSecret || !billing.origin || !billing.prices?.[`${plan.id}_${interval}`])) return res.status(503).json({error:'BILLING_NOT_CONFIGURED'});
     if(!sandbox){

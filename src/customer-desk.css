@@ -1,0 +1,17 @@
+.customer-desk{display:grid;gap:20px;overflow-wrap:anywhere}
+.desk-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.desk-tabs button{display:flex;align-items:center;gap:8px;padding:12px 16px;border:1px solid #e4dff5;background:white;border-radius:12px;font-weight:600;color:#443969}
+.desk-tabs button[aria-pressed=true]{background:#6041d7;color:#fff}
+.desk-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;align-items:start}
+.desk-layout form,.desk-layout label,.desk-layout>div{display:grid;gap:16px;min-width:0}
+.desk-layout label{gap:7px;font-size:14px;font-weight:600}
+.desk-layout :is(input,textarea,select):not([type=checkbox]){width:100%;min-width:0;font:inherit;font-weight:400;border:1px solid #dcd7eb;border-radius:10px;padding:12px;background:#fcfbff;color:#282145}
+.desk-layout .desk-check{display:flex;align-items:start;gap:10px;font-weight:400;line-height:1.55}
+.desk-check input[type=checkbox]{flex:none;width:18px;height:18px;accent-color:#6246da}
+.desk-note{padding:28px;border-radius:18px;background:radial-gradient(ellipse at top right,#7351db,transparent 70%),#262043;color:#f2efff;line-height:1.6}
+.desk-note h2{color:white;margin:10px 0}
+.desk-note small{letter-spacing:.13em}
+.desk-layout iframe{border:none;border-radius:14px;width:100%;height:420px}
+.desk-layout summary{cursor:pointer;padding:12px 0}
+.customer-desk [role=alert]{color:#a2263c}
+@media(max-width:850px){.desk-layout{grid-template-columns:minmax(0,1fr)}}

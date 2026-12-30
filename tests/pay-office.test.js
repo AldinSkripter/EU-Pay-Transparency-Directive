@@ -128,11 +128,13 @@ test('simulation uses both bases and unrounded gaps, with no mutation', () => {
 test('Stripe invoice dispatch waits for payment and reuses the hosted invoice', async (t) => {
   const store = new MemoryStore(),
     calls = [];
+  const queued=[];
   const run = () =>
     invoiceCheckout({
       store,
       req: {
         session: { company: { id: 'test', country: 'DE' }, user: { id: 'user', email: 'test@example.com' } },
+        onInvoiceFinalized:(bill,id)=>queued.push([bill.id,id]),
         body: { invoice: client },
       },
       res: {
@@ -161,6 +163,7 @@ test('Stripe invoice dispatch waits for payment and reuses the hosted invoice', 
   await run();
   assert.equal(calls.length, 3);
   assert.equal(calls[1]['items[0][price]'],'price');
+  assert.deepEqual(queued,[['in','sub']]);
   assert.equal(calls[1].days_until_due, '14');
   assert.equal(calls[1].collection_method, 'send_invoice');
   assert.equal((await store.activeOrder('test')).status, 'awaiting_payment');

@@ -214,6 +214,7 @@ export async function invoiceCheckout({ req, res, store, billing, plan, interval
   const invoice = await post('invoices/' + encodeURIComponent(sub.latest_invoice) + '/finalize', {});
   if(invoice.status!=='open'||invoice.currency!=='eur'||invoice.total!==plan.annual*100||invoice.amount_due!==invoice.total||!invoice.due_date)reject('INVOICE_REVIEW_REQUIRED',409);
   await store.applyBillingEvent('invoice-open:'+invoice.id,{subscription:sub.id,status:'awaiting_payment',due:invoice.due_date});
+  await req.onInvoiceFinalized?.(invoice,sub.id);
   if (!invoice.hosted_invoice_url || !invoice.hosted_invoice_url.startsWith('https://'))
     reject('INVOICE_UNAVAILABLE', 502);
   await changeDocument(store, company.id, 'pay_invoice', (d) => ({ ...d, url: invoice.hosted_invoice_url }));

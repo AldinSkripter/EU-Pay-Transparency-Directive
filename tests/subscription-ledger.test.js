@@ -4,7 +4,7 @@ import {PGlite} from '@electric-sql/pglite';
 import {readFile} from 'node:fs/promises';
 import express from 'express';
 import {once} from 'node:events';
-import {createLedger,normalizeInvoice,nextMessage} from '../server/subscription-ledger.js';
+import {billingMessage,createLedger,normalizeInvoice,nextMessage} from '../server/subscription-ledger.js';
 import {documentInput,renderSubscription} from '../server/subscription-document.js';
 import {paymentPayload} from '../server/finance-qr.js';
 import {MemoryControlStore} from '../server/control-store.js';
@@ -103,10 +103,12 @@ test('Finance 14-day invoice subscription with Stripe Tax off and pending state 
   posts.push(Object.fromEntries(body));
   return Response.json({livemode:true,...[{id:'cus_1'},{id:'price_1'},{id:'sub_1',latest_invoice:'in_1'},{id:'in_1',status:'open',currency:'eur',total:9588,amount_due:9588,due_date:1800000000,hosted_invoice_url:'https://invoice.stripe.com/1'}][posts.length-1]});
  };
- const req={session:{company:{id:company,country:'DE'},user:{email:'test@example.org'}},body:{plan:'finance_start',interval:'annual',paidSeats:1,invoice:{name:'Company',street:'Street',postal:'77855',city:'Achern',vat:''}}};
+ const queued=[];
+ const req={onInvoiceFinalized:(bill,id)=>queued.push([bill.id,id]),session:{company:{id:company,country:'DE'},user:{email:'test@example.org'}},body:{plan:'finance_start',interval:'annual',paidSeats:1,invoice:{name:'Company',street:'Street',postal:'77855',city:'Achern',vat:''}}};
  const res={status(n){this.code=n;return this},json(body){this.body=body}};
  await financeCheckout(req,res,{connect:async()=>({query:db.query.bind(db),release(){}})},{mode:'stripe',origin:'https://equitensa.de',secretKey:'sk_live_example',webhookSecret:'example'},send);
  assert.equal(res.code,201);
+ assert.deepEqual(queued,[['in_1','sub_1']]);
  assert.equal(posts[2].collection_method,'send_invoice');
  assert.equal(posts[2].days_until_due,'14');
  assert.equal(posts[2]['automatic_tax[enabled]'],'false');
@@ -158,5 +160,39 @@ test('Stripe binds both payment paths to DE and needs no VAT ID',async()=>{
  for(const country of ['AT','SI']){
   req.body.buyer.country=country;
   await assert.rejects(stripeBuyer(req,'example',send),/MARKET_DISABLED/);
+ }
+});
+
+test('open invoice gives bank instructions, card confirmation includes both documents once',()=>{
+ const i={...sample('DE'),product:'Pay Prepare',issuer};
+ const templates={DE:{invoice:{subject:'Rechnung {number}',body:'Paket {product}'}}};
+ const files={pdf:'UERG',xml:'WE1M'};
+ const open=billingMessage(i,templates,'invoice',files);
+ for(const term of ['12.12.2026',issuer.iban,'QR-Code',i.number,i.product])assert.ok(open.text.includes(term));
+ const paid={...i,paid:1,stripe:true};
+ const m=billingMessage(paid,templates,'invoice',files);
+ assert.match(m.text,/Bezahlt über Stripe/);
+ assert.ok(!m.text.includes(issuer.iban));
+ assert.deepEqual(m.attachments.map(a=>a.contentType),['application/pdf','application/xml']);
+ assert.equal(nextMessage({...paid,sent:{invoice:'sent'}},2),null);
+});
+
+test('manual annual grants are isolated in the migrated PostgreSQL schema',async t=>{
+ const {PostgresStore}=await import('../server/store.js');
+ const {readdir}=await import('node:fs/promises');
+ const db=new PGlite();t.after(()=>db.close());
+ const root=new URL('../db/',import.meta.url);
+ for(const file of (await readdir(root)).filter(f=>f.endsWith('.sql')).sort())await db.exec(await readFile(new URL(file,root),'utf8'));
+ const store=Object.create(PostgresStore.prototype),query=db.query.bind(db);
+ store.pool={query,connect:async()=>({query,release(){}})};
+ for(const [plan,seats] of [['growth',null],['finance_pro',3]]){
+   const company={id:crypto.randomUUID(),name:plan,country:'DE'};
+   const user={id:crypto.randomUUID(),email:plan+'@example.com',password_hash:'test',email_verified_at:new Date()};
+   await store.createAccount(company,user,null,{plan,seats,id:crypto.randomUUID()});
+   const row=(await store.adminCompanies(plan)).companies[0];
+   assert.equal((row.finance||row.order).mode,'manual');
+   assert.equal((row.finance||row.order).plan,plan);
+   assert.equal((row.finance||row.order).status,'active');
+   assert.equal((await store.activeOrder(company.id))?.plan,seats?undefined:plan);
  }
 });

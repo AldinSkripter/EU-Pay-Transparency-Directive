@@ -7,6 +7,8 @@ import AuthenticatorSetup,{AuthenticatorIntro} from './AuthenticatorSetup';
 export default function AccountSecurity({L,me}) {
   const [state,setState]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(null),[notice,setNotice]=useState('');
   const [setup,setSetup]=useState(null),[codes,setCodes]=useState(null);
+  const [offers,setOffers]=useState(null);
+  useEffect(()=>{api('/account/offers').then(setOffers).catch(setError)},[]);
   const refresh=()=>api('/auth/security').then(setState).catch(setError);
   useEffect(()=>{refresh();},[]);
   const run=async fn=>{setBusy(true);setError(null);setNotice('');try{await fn();}catch(e){setError(e);}finally{setBusy(false);}};
@@ -14,6 +16,8 @@ export default function AccountSecurity({L,me}) {
   const passwordField=state.hasPassword&&<Field label={L('Aktuelles Passwort','Trenutno geslo')} name="password" type="password" autoComplete="current-password" required maxLength={128}/>;
   const form=handler=>e=>{e.preventDefault();const form=e.currentTarget,body=Object.fromEntries(new FormData(form));run(async()=>{await handler(body);form.reset?.();});};
   return <div className="security-grid">
+    {offers&&<section className="panel" style={{gridColumn:'1/-1'}}><label style={{display:'flex',gap:12,alignItems:'center'}}><input type="checkbox" style={{width:20,height:20,flexShrink:0}} checked={offers.enabled} disabled={busy} onChange={e=>{const enabled=e.target.checked;run(async()=>setOffers(await api('/account/offers',{enabled})))}}/>
+    {L('Ich möchte per E-Mail Angebote zu Equitensa Pay und Finance erhalten. Jederzeit hier oder per Abmeldelink widerrufbar.','','Email me offers for Equitensa Pay and Finance. I can unsubscribe here or via the email link at any time.')}</label></section>}
     {error&&<Notice tone="error">{errorText(error,L)}</Notice>}{notice&&<Notice>{notice}</Notice>}
     <section className="panel"><div className="panel-title"><div><span className="eyebrow">TWO-FACTOR SIGN-IN</span><h3>{L('Zwei-Faktor-Anmeldung','Dvostopenjska prijava')}</h3></div><Tag tone={state.mfaEnabled?'mint':''}>{state.mfaEnabled?L('AKTIV','VKLOPLJENO'):L('AUS','IZKLOPLJENO')}</Tag></div>
       {!state.mfaEnabled&&!codes&&<AuthenticatorIntro en={L('de','','en')==='en'}/>}

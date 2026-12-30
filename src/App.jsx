@@ -1,3 +1,4 @@
+import Invitation from './Invitation';
 import PayPages,{PageLinks,pages,titleFor} from './PayPages';
 import {payRange,benefits,connections} from './payPlans';
 import './payPublic.css';
@@ -22,6 +23,7 @@ const takePendingPlan=()=>{try{const v=JSON.parse(sessionStorage.getItem('equite
 const Admin=React.lazy(()=>import('./Admin'));
 const Finance=React.lazy(()=>import('./Finance'));
 export default function App() {
+  if(location.pathname==='/welcome')return <Invitation/>;
   if(location.pathname==='/finance'||location.pathname.startsWith('/finance/'))return <React.Suspense fallback={<WorkspaceLoading/>}><Finance/></React.Suspense>;
   return location.pathname.startsWith('/admin')?<React.Suspense fallback={<AdminLoading/>}><Admin/></React.Suspense>:<PublicApp/>;
 }
@@ -44,6 +46,7 @@ function PublicApp() {
   useEffect(()=> {let active=true; (async()=> {try {const ctx=await api('/context');if(!active)return;setContext(ctx);setCountry(ctx.market.country);
     const params=new URLSearchParams(location.search);
     if(params.get('home')==='1')sessionStorage.removeItem('equitensa_return_finance');
+    if(params.has('login'))setView('login');
     if(params.has('finance')){sessionStorage.setItem('equitensa_return_finance','1');setView('login');}
     if(params.has('reset')){setResetToken(params.get('reset'));setView('reset');history.replaceState({},'', '/');return;}
     if(params.has('verify')){try{await api('/auth/verify-email',{token:params.get('verify')});if(active)setBanner('verified');}catch{if(active)setError(new Error('INVALID_TOKEN'));}history.replaceState({},'', '/');}

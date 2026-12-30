@@ -11,7 +11,9 @@ const fields={subject:'Betreff',heading:'Überschrift',body:'Nachricht',button:'
 const display={open:['Offen','Odprto'],paid:['Bezahlt','Plačano'],late:['Überfällig','Zapadlo'],review:['Prüfen','V pregled'],void:['Storniert','Stornirano']};
 function Rows({items,L,mark,english=false}){
  return <div className="sub-list">{!items.length&&<p>{english?'No invoices yet.':L('Noch keine Rechnungen.','Računov še ni.')}</p>}{items.map(i=><article key={i.id}>
-  <div><strong>{i.number||i.id}</strong><small>{i.name} · {i.product}</small>{i.error&&<small role="alert">{i.error}</small>}</div>
+  <div><strong>{i.number||i.id}</strong><small>{i.name} · {i.product}</small>{mark&&Object.entries(i.sent||{}).map(([k,at])=><small key={k}>{english?({invoice:'Invoice',paid:'Receipt',reminder:'Reminder'})[k]:types[k]} · SMTP ✓ {new Date(at).toLocaleString(english?'en-GB':'de-DE')}</small>)}
+  {mark&&!i.sent?.invoice&&i.status!=='void'&&<small>{english?'Invoice email pending':'Rechnungsversand ausstehend'}</small>}
+  {i.error&&<small role="alert">{i.error}</small>}</div>
   <div>{i.gross!=null&&(i.gross/100).toLocaleString(L('de-DE','sl-SI'),{style:'currency',currency:'EUR'})}
     <small>{i.paid?new Date(i.paid*1000).toLocaleDateString(L('de-DE','sl-SI')):i.due&&(english?'Due ':L('Fällig ','Rok '))+i.due}</small></div>
   <span data-state={i.status}>{english?({open:'Open',paid:'Paid',late:'Overdue',review:'Review',void:'Void'})[i.status]:L(...display[i.status])}</span>
@@ -63,6 +65,15 @@ export function InvoiceAdmin({data,canWrite,busy,perform,onSaved}){
  {canWrite&&<><label className="field">{T('Inhaberpasswort','Owner password')}<input type="password" autoComplete="current-password" required value={password} onChange={e=>authorize(e.target.value)}/></label><Button busy={busy} type="submit">{T('Speichern','Save')}</Button></>}
  {notice&&<p role="status">{notice}</p>}
  </form>
+ <section className="panel">
+  <h2>{T('Automatischer Rechnungsversand','Automatic invoice delivery')}</h2>
+  <div style={{display:'flex',flexWrap:'wrap',gap:10}}>{[
+    ['SMTP',data.mailMode==='smtp'],
+    [T('Aussteller, Datenbank, Validator & SMTP','Issuer, database, validator & SMTP'),data.documentsReady],
+    [T('Kauf auf Rechnung · 14 Tage','Invoice orders · 14 days'),data.invoiceEnabled&&data.documentsReady]
+  ].map(([label,ok])=><span key={label} style={{padding:'9px 13px',borderRadius:12,background:ok?'#e1f8ef':'#fff3db',color:ok?'#11634e':'#825205'}}>{ok?'✓ ':'○ '}{label}</span>)}</div>
+  <p>{T('Erfordert zusätzlich Stripe Live und aktive Webhooks. Offene Rechnungen enthalten einen EPC-QR-Code. Bei bestätigter Stripe-Zahlung erhält der Kunde die bezahlte Rechnung ohne Zahlungsaufforderung.','Also requires Stripe Live and active webhooks. Open invoices include an EPC QR code. Confirmed Stripe payments receive a paid invoice without payment instructions.')}</p>
+  </section>
  <section className="panel"><h2>{T('Ausgestellte Rechnungen','Issued invoices')}</h2>
  <Rows items={data.items} english={en} L={de=>de} mark={i=>{if(canWrite){mark(i);authorize('')}}}/>
  {selected&&<form onSubmit={e=>{e.preventDefault();perform(async()=>{

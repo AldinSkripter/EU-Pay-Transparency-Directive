@@ -1,3 +1,4 @@
+import {manualTerm} from '../shared/invoice-access.js';
 import {recordAcceptance} from './consent.js';
 import {protect} from './finance-final.js';
 import { randomUUID } from 'node:crypto';
@@ -68,7 +69,7 @@ export class MemoryStore {
   async activeOrder(companyId) { const o=[...this.orders.values()].findLast(o=>o.company_id===companyId && o.status !== 'pending') || null;
     const c=o?.mode==='sandbox'?await this.companyDocument(companyId,`bc_${o.id}`):null;
     if(o&&o.status==='sandbox_active'&&c?.cancelAt&&Date.parse(c.cancelAt)<=Date.now())o.status='cancelled';
-    return o;
+    return manualTerm(o);
   }
   async invoiceOrder(subscription){return [...this.orders.values()].find(o=>o.provider_subscription===subscription);}
   async order(id) { return this.orders.get(id)||null; }
@@ -76,7 +77,7 @@ export class MemoryStore {
   async retireTestOrders() {let count=0;for(const order of this.orders.values())if(order.mode==='stripe' && order.stripe_environment==='test' && order.status!=='test_retired'){order.status='test_retired';count++;}return count;}
   async adminCompanies(query='',page=1) {
     const companies=[...this.companies.values()].filter(c=>c.name.toLowerCase().includes(query.toLowerCase())).reverse();
-    return {total:companies.length,page,companies:await Promise.all(companies.slice((page-1)*25,page*25).map(async c=>({...c,users:[...this.users.values()].filter(u=>u.company_id===c.id).length,verified_users:[...this.users.values()].filter(u=>u.company_id===c.id&&u.email_verified_at).length,employees:this.snapshots.findLast(s=>s.company_id===c.id)?.rows.length||0,order:[...this.orders.values()].findLast(o=>o.company_id===c.id)||null})))};
+    return {total:companies.length,page,companies:await Promise.all(companies.slice((page-1)*25,page*25).map(async c=>({...c,users:[...this.users.values()].filter(u=>u.company_id===c.id).length,verified_users:[...this.users.values()].filter(u=>u.company_id===c.id&&u.email_verified_at).length,employees:this.snapshots.findLast(s=>s.company_id===c.id)?.rows.length||0,finance:(await this.companyDocument(c.id,'finance_v1'))?.subscription||null,order:manualTerm([...this.orders.values()].findLast(o=>o.company_id===c.id)||null)})))};
   }
   async adminOverview() {
     const companyOrders=await Promise.all([...this.companies.keys()].map(id=>this.activeOrder(id)));
@@ -92,10 +93,12 @@ export class MemoryStore {
     if ((update.created || 0) >= order.event_created) Object.assign(order,{status:update.status,invoice_due:update.due??order.invoice_due,event_created:update.created || 0,...(update.subscription?{provider_subscription:update.subscription}:{}),...(update.plan?{plan:update.plan,interval:update.interval}:{})});
     return true;
   }
-  async createAccount(company, user, receipt) {
+  async createAccount(company, user, receipt, grant) {
     if ([...this.users.values()].some(u => u.email === user.email)) throw new Error('EMAIL_EXISTS');
     if(user.google_sub && [...this.users.values()].some(u=>u.google_sub===user.google_sub))throw new Error('GOOGLE_IDENTITY_EXISTS');
     if(receipt)recordAcceptance(this,receipt);this.companies.set(company.id, company); this.users.set(user.id, user);
+    if(grant?.finance)await this.saveCompanyDocument(company.id,'finance_v1',grant.finance);
+    else if(grant)await this.createOrder({id:grant.id,company_id:company.id,plan:grant.plan,mode:'manual',status:'active',interval:'annual'});
   }
   authFlows = new Map();
   async saveAuthFlow(token, binding, document) {
@@ -222,7 +225,7 @@ export class PostgresStore {
   async saveWorkflow(companyId, year, document) { await this.pool.query('INSERT INTO report_workflows(company_id,reporting_year,document) VALUES($1,$2,$3) ON CONFLICT(company_id,reporting_year) DO UPDATE SET document=$3,updated_at=now()',[companyId,year,JSON.stringify(document)]); }
   async createOrder(o) { await this.pool.query('INSERT INTO billing_orders(id,company_id,plan,mode,status,interval,stripe_environment) VALUES($1,$2,$3,$4,$5,$6,$7)',[o.id,o.company_id,o.plan,o.mode,o.status,o.interval,o.stripe_environment||null]); }
   async linkOrder(id, session) { await this.pool.query('UPDATE billing_orders SET provider_session=$2 WHERE id=$1',[id,session]); }
-  async activeOrder(companyId) { return (await this.pool.query("SELECT * FROM billing_orders WHERE company_id=$1 AND status <> 'pending' ORDER BY created_at DESC LIMIT 1",[companyId])).rows[0] || null; }
+  async activeOrder(companyId) { return manualTerm((await this.pool.query("SELECT * FROM billing_orders WHERE company_id=$1 AND status <> 'pending' ORDER BY created_at DESC LIMIT 1",[companyId])).rows[0] || null); }
   async invoiceOrder(subscription){return (await this.pool.query('SELECT * FROM billing_orders WHERE provider_subscription=$1',[subscription])).rows[0];}
   async order(id) { return (await this.pool.query('SELECT * FROM billing_orders WHERE id=$1',[id])).rows[0]||null; }
   async adminCompanyExists(id) { return !!(await this.pool.query('SELECT id FROM companies WHERE id=$1',[id])).rowCount; }
@@ -233,9 +236,10 @@ export class PostgresStore {
       this.pool.query(`SELECT c.id,c.name,c.country,c.created_at,
         (SELECT count(*)::int FROM users u WHERE u.company_id=c.id) AS users,(SELECT count(*)::int FROM users u WHERE u.company_id=c.id AND u.email_verified_at IS NOT NULL) AS verified_users,
         (SELECT count(*)::int FROM employees e WHERE e.company_id=c.id AND e.snapshot_id=(SELECT s.id FROM snapshots s WHERE s.company_id=c.id ORDER BY s.created_at DESC,s.id DESC LIMIT 1)) AS employees,
+        (SELECT row_to_json(f) FROM (SELECT plan,interval,status,created_at,CASE WHEN left(checkout_id,7)='manual_' THEN 'manual' ELSE 'stripe' END AS mode FROM finance_subscriptions WHERE company_id=c.id) f) AS finance,
         (SELECT row_to_json(o) FROM (SELECT id,plan,interval,mode,stripe_environment,status,created_at FROM billing_orders WHERE company_id=c.id ORDER BY created_at DESC,id DESC LIMIT 1) o) AS "order"
         FROM companies c WHERE position(lower($1) in lower(c.name))>0 ORDER BY c.created_at DESC,c.id DESC LIMIT 25 OFFSET $2`,[query,(page-1)*25])
-    ]);return {total:count.rows[0].total,page,companies:rows.rows};
+    ]);return {total:count.rows[0].total,page,companies:rows.rows.map(c=>({...c,order:manualTerm(c.order),finance:manualTerm(c.finance)}))};
   }
   async adminOverview() {
     const [totals,countries,orders]=await Promise.all([
@@ -257,13 +261,15 @@ export class PostgresStore {
       await client.query('COMMIT'); return true;
     } catch(e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
   }
-  async createAccount(company, user, receipt) {
+  async createAccount(company, user, receipt, grant) {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('INSERT INTO companies(id,name,country) VALUES($1,$2,$3)', [company.id, company.name, company.country]);
       await client.query('INSERT INTO users(id,company_id,email,password_hash,google_sub,email_verified_at) VALUES($1,$2,$3,$4,$5,$6)', [user.id, company.id, user.email, user.password_hash,user.google_sub||null,user.email_verified_at||null]);
       if(receipt)await recordAcceptance(client,receipt);
+      if(grant?.seats)await client.query("INSERT INTO finance_subscriptions(company_id,checkout_id,plan,seats,interval,status) VALUES($1,$2,$3,$4,'annual','active')",[company.id,'manual_'+grant.id,grant.plan,grant.seats]);
+      else if(grant)await client.query("INSERT INTO billing_orders(id,company_id,plan,mode,status,interval) VALUES($1,$2,$3,'manual','active','annual')",[grant.id,company.id,grant.plan]);
       await client.query('COMMIT');
     } catch (error) { await client.query('ROLLBACK'); if (error.code === '23505') throw new Error('EMAIL_EXISTS'); throw error; }
     finally { client.release(); }

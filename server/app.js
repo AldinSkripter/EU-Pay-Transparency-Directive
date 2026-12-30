@@ -1,3 +1,4 @@
+import {inviteRoutes,preferenceRoutes} from './customer-desk.js';
 import {stripeBuyer} from './stripe-buyer.js';
 import {payCapacity,overCapacity} from './pay-capacity.js';
 import {invoiceAccess} from '../shared/invoice-access.js';
@@ -148,6 +149,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
   const emailPlatform=createEmailPlatform({control,fallback:mailer,demo,transportFactory:emailTransportFactory});
   const account = createAccountService({ store, mailer, accountKey, emailPlatform });
   googleRoutes(app,{demo,store,control,secure,authLimit,googleFetch,onNewAccount:(user,origin)=>account.sendEvent(user,'welcome',origin)});
+  inviteRoutes(app,{control,store,authLimit,demo});
   account.publicRoutes(app, authLimit);
   app.get('/api/contracts/:country',async(req,res)=>res.set('Cache-Control','no-store').json(req.params.country==='DE'?contractSet(await control.read(),'DE',demo)||{}:{}));
   app.post('/api/auth/register', authLimit, async (req, res) => {
@@ -219,6 +221,7 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
       return res.status(402).json({error:'PAYMENT_REQUIRED'});
     next();
   });
+  preferenceRoutes(app,control);
   account.sessionRoutes(app, authLimit);
   payUploadRoutes(app,payUploads);
   companyBrandRoutes(app,store);
@@ -246,6 +249,11 @@ export function createApp({ store, demo = false, secret, hrFetch=fetch, secure =
     if(!demo&&req.path.endsWith('/checkout')){
       const config=await effectivePayment(control,billing,demo,req);
       if(config.secretKey?.startsWith('sk_live_')){
+        // Queue the finalized live invoice immediately. Signed Stripe events also
+        // enqueue the same invoice ID if the direct hand-off is interrupted.
+        req.onInvoiceFinalized=(invoice,subscription)=>ledger.enqueue({
+          livemode:true,type:'invoice.finalized',data:{object:{id:invoice.id,subscription,collection_method:'send_invoice'}}
+        }).catch(()=>console.error('INVOICE_QUEUE_HANDOFF_FAILED'));
         try{req.stripeBuyer=await stripeBuyer(req,config.secretKey,stripeFetch)}
         catch(e){return res.status(400).json({error:['INVALID_VAT','INVALID_COMPANY_DETAILS'].includes(e.message)?e.message:'BUYER_UNAVAILABLE'})}
       }

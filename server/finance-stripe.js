@@ -1,3 +1,4 @@
+import {manualTerm} from '../shared/invoice-access.js';
 import {attachBuyer} from './stripe-buyer.js';
 import {details,digest} from './pay-commercial.js';
 import {financeQuote,financePlans} from '../shared/finance-plans.js';
@@ -30,7 +31,7 @@ export async function financeCheckout(req,res,pool,b,send){
  try{
   await client.query('BEGIN');
   await client.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[id]);
-  const old=(await client.query('SELECT * FROM finance_subscriptions WHERE company_id=$1 FOR UPDATE',[id])).rows[0];
+  const old=manualTerm((await client.query('SELECT * FROM finance_subscriptions WHERE company_id=$1 FOR UPDATE',[id])).rows[0]);
   if(old&&!['expired','canceled'].includes(old.status)){
    if(old.status==='pending'&&old.plan===q.plan&&old.interval===q.interval){
     if(old.checkout_id.startsWith('in_')){
@@ -59,6 +60,7 @@ export async function financeCheckout(req,res,pool,b,send){
     if(bill.status!=='open'||bill.currency!=='eur'||bill.total!==q.chargeCents||bill.amount_due!==bill.total||!bill.due_date||!bill.hosted_invoice_url?.startsWith('https://'))throw Error('FINANCE_CHECKOUT_FAILED');
     await client.query("INSERT INTO finance_subscriptions(company_id,checkout_id,subscription_id,plan,seats,interval,status,invoice_due) VALUES($1,$2,$3,$4,$5,$6,'pending',$7) ON CONFLICT(company_id) DO UPDATE SET checkout_id=$2,subscription_id=$3,plan=$4,seats=$5,interval=$6,status='pending',invoice_due=$7,created_at=now()",[id,bill.id,sub.id,q.plan,q.paidSeats,q.interval,bill.due_date]);
     await client.query('COMMIT');
+    await req.onInvoiceFinalized?.(bill,sub.id);
     return res.status(201).json({url:'/finance?page=subscription',paymentStatus:'PENDING_PAYMENT'});
   }
   const response=await send('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{...auth(b),'Idempotency-Key':randomUUID()},body:attachBuyer(checkoutBody(q,id,b.origin),req.stripeBuyer),signal:AbortSignal.timeout(15000)});

@@ -1,3 +1,4 @@
+import CustomerDesk from './CustomerDesk';
 import AuthenticatorSetup,{AuthenticatorIntro} from './AuthenticatorSetup';
 import {InvoiceAdmin} from './SubscriptionInvoices';
 import LegalSettings from './LegalSettings';
@@ -9,7 +10,7 @@ import './admin.css';
 import GoogleSettings from './GoogleSettings';
 import {AdminLang,useAdminLang,initialLang,saveLang,makeT,errorMessages,fallbackError} from './admin-i18n';
 
-const icons={invoicing:CreditCard,legal:ScrollText,email:KeyRound,overview:LayoutDashboard,companies:Building2,payments:CreditCard,authentication:KeyRound,owners:Users,security:ShieldCheck,audit:ScrollText};
+const icons={desk:Building2,invoicing:CreditCard,legal:ScrollText,email:KeyRound,overview:LayoutDashboard,companies:Building2,payments:CreditCard,authentication:KeyRound,owners:Users,security:ShieldCheck,audit:ScrollText};
 const pages=Object.keys(icons);
 
 export default function Admin() {
@@ -32,13 +33,13 @@ const useFormat=()=>{
 const useAdminError=()=>{const {t}=useAdminLang();return e=>t(errorMessages[e.message]||fallbackError);};
 
 function AdminApp() {
-  const {t}=useAdminLang(),adminError=useAdminError();
+  const {t,lang}=useAdminLang(),adminError=useAdminError();
   const [session,setSession]=useState(null),[status,setStatus]=useState(null),[page,setPage]=useState('overview'),[mobile,setMobile]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(null),[notice,setNotice]=useState('');
   const [data,setData]=useState(null),[query,setQuery]=useState(''),[pagination,setPagination]=useState(1),[refresh,setRefresh]=useState(0);
   const [setupToken]=useState(()=>new URLSearchParams(location.hash.slice(1)).get('setup')||'');
   const [mfaChallenge,setMfaChallenge]=useState(false);
-  const labels={invoicing:t('Billing, e-invoicing & email templates'),legal:t('Legal pages'),email:t('Email and templates'),overview:t('Platform overview'),companies:t('Companies & access'),payments:t('Stripe & billing'),authentication:t('Google sign-in'),owners:t('Owners & team'),security:t('Account security'),audit:t('Change log')};
-  const descriptions={invoicing:'Equitensa Pay · Finance · Deutschland',legal:t('Manage public documents separately for each country.'),email:t('Manage email delivery, country templates and the local test inbox.'),overview:t('Your companies, subscriptions and operations in one place.'),payments:t('Connect Stripe, check prices and manage billing.'),authentication:t('Allow customers to register and sign in with a Google account.'),companies:t('Review companies and manage access to the platform.'),owners:t('Owner accounts are separate from customer users.'),security:t('Protect the owner account and prepare recovery codes.'),audit:t('See who changed settings and access.')};
+  const labels={desk:lang==='de'?'Kunden & Nachrichten':'Customers & mail',invoicing:t('Billing, e-invoicing & email templates'),legal:t('Legal pages'),email:t('Email and templates'),overview:t('Platform overview'),companies:t('Companies & access'),payments:t('Stripe & billing'),authentication:t('Google sign-in'),owners:t('Owners & team'),security:t('Account security'),audit:t('Change log')};
+  const descriptions={desk:'Equitensa Pay · Finance',invoicing:'Equitensa Pay · Finance · Deutschland',legal:t('Manage public documents separately for each country.'),email:t('Manage email delivery, country templates and the local test inbox.'),overview:t('Your companies, subscriptions and operations in one place.'),payments:t('Connect Stripe, check prices and manage billing.'),authentication:t('Allow customers to register and sign in with a Google account.'),companies:t('Review companies and manage access to the platform.'),owners:t('Owner accounts are separate from customer users.'),security:t('Protect the owner account and prepare recovery codes.'),audit:t('See who changed settings and access.')};
   useEffect(()=>{if(setupToken)history.replaceState({},'','/admin');},[]);
   const loadSession=async()=>{const result=await api('/admin/me');setSession(result);if(result.mfaRequired)setPage('security');return result;};
   useEffect(()=>{let live=true;Promise.all([api('/admin/auth/status'),api('/admin/me').catch(e=>{if(e.message==='OWNER_AUTH_REQUIRED')return null;throw e;})]).then(([status,me])=>{if(live){setStatus(status);setSession(me);if(me?.mfaRequired)setPage('security');}}).catch(e=>{if(live)setError(e);});return()=>{live=false;};},[]);
@@ -77,7 +78,7 @@ function AdminApp() {
   return <div className="admin-shell">
     {mobile&&<button className="admin-overlay" aria-label={t('Close menu')} onClick={()=>setMobile(false)}/>}
     <aside className={`admin-sidebar ${mobile?'open':''}`}><Logo onClick={()=>go('overview')}/><span className="admin-label">PLATFORM CONTROL</span>
-      <nav>{pages.filter(id=>id!=='invoicing'||canWrite).map(id=>{const Icon=icons[id];return <button key={id} className={page===id?'selected':''} disabled={session.mfaRequired&&id!=='security'} onClick={()=>go(id)}><Icon size={18}/>{labels[id]}</button>;})}</nav>
+      <nav>{pages.filter(id=>!['desk','invoicing'].includes(id)||canWrite).map(id=>{const Icon=icons[id];return <button key={id} className={page===id?'selected':''} disabled={session.mfaRequired&&id!=='security'} onClick={()=>go(id)}><Icon size={18}/>{labels[id]}</button>;})}</nav>
       <div className="admin-sidebar-bottom"><Tag tone="violet">{session.demo?t('LOCAL ENVIRONMENT'):t('PRODUCTION')}</Tag><strong>{owner.email}</strong><small>{canWrite?t('Owner · full access'):t('Auditor · read only')}</small><LanguageSwitch/><button onClick={logout}><LogOut size={16}/>{t('Sign out')}</button><a href="/?home=1">{t('Home')} <ArrowUpRight size={14}/></a></div>
     </aside>
     <div className="admin-main">
@@ -89,6 +90,7 @@ function AdminApp() {
         {session.mfaRequired&&<Notice>{t('In production, turn on two-factor sign-in first. Then sign in again.')}</Notice>}
         {page==='security'?<Security owner={owner} required={session.mfaRequired} busy={busy} perform={perform} onLogout={()=>setSession(null)} setNotice={setNotice}/>
         :!data?<div className="panel admin-loading">{t('Loading overview…')}</div>
+        :page==='desk'?<CustomerDesk data={data} busy={busy} lang={lang} perform={perform} setNotice={setNotice} onSaved={setData}/>
         :page==='invoicing'?<InvoiceAdmin data={data} busy={busy} perform={perform} canWrite={canWrite} onSaved={setData}/>
         :page==='legal'?<LegalSettings data={data} busy={busy} perform={perform} canWrite={canWrite} onSaved={setData}/>
         :page==='overview'?<Overview data={data} go={go}/>
@@ -169,7 +171,7 @@ function Companies({error,data,query,setQuery,page,setPage,canWrite,busy,perform
   const [selected,setSelected]=useState(null),[reason,setReason]=useState(''),[password,setPassword]=useState('');
   return <section className="panel">
     <div className="panel-title"><h2>{t('Customer companies')}</h2><label className="admin-search"><Search size={17}/><input aria-label={t('Search companies')} placeholder={t('Search by company name…')} value={query} onChange={e=>setQuery(e.target.value)}/></label></div>
-    <div className="table-scroll"><table className="admin-table"><thead><tr><th>{t('Company')}</th><th>{t('Market')}</th><th>{t('Users / employees in snapshot')}</th><th>{t('Subscription')}</th><th>{t('Access')}</th><th/></tr></thead><tbody>{data.companies.map(c=><tr key={c.id}><td><strong>{c.name}</strong><small>{c.id}</small></td><td>{c.country}</td><td>{c.users} / {c.employees}{c.users>c.verified_users&&<small>{t('{count} without a verified email',{count:c.users-c.verified_users})}</small>}</td><td>{c.order?<><strong>{c.order.plan} · {c.order.interval}</strong><small>{c.order.mode} · {c.order.status}</small></>:t('No order')}</td><td><Tag tone={c.suspension?'amber':'mint'}>{c.suspension?t('Blocked'):t('Active')}</Tag></td><td>{canWrite&&<Button secondary onClick={()=>{setSelected(c);setReason('');setPassword('');}}>{c.suspension?t('Restore access'):t('Manage')}</Button>}</td></tr>)}</tbody></table></div>
+    <div className="table-scroll"><table className="admin-table"><thead><tr><th>{t('Company')}</th><th>{t('Market')}</th><th>{t('Users / employees in snapshot')}</th><th>{t('Subscription')}</th><th>{t('Access')}</th><th/></tr></thead><tbody>{data.companies.map(c=><tr key={c.id}><td><strong>{c.name}</strong><small>{c.id}</small></td><td>{c.country}</td><td>{c.users} / {c.employees}{c.users>c.verified_users&&<small>{t('{count} without a verified email',{count:c.users-c.verified_users})}</small>}</td><td>{!c.order&&!c.finance?t('No order'):[c.order,c.finance].map((o,j)=>o&&<div key={j}><strong>{j?'Finance':'Pay'} · {o.plan.replace('finance_','')} · {o.interval}</strong><small>{o.mode} · {o.status}{o.accessUntil?' · '+new Date(o.accessUntil).toLocaleDateString():''}</small></div>)}</td><td><Tag tone={c.suspension?'amber':'mint'}>{c.suspension?t('Blocked'):t('Active')}</Tag></td><td>{canWrite&&<Button secondary onClick={()=>{setSelected(c);setReason('');setPassword('');}}>{c.suspension?t('Restore access'):t('Manage')}</Button>}</td></tr>)}</tbody></table></div>
     {!data.companies.length&&<div className="admin-empty">{t('No companies for this search.')}</div>}
     <Pager page={page} setPage={setPage} total={data.total} size={25}/>
     {selected&&<AdminDialog onClose={()=>setSelected(null)}><section className="panel"><button className="icon-btn admin-dialog-close" aria-label={t('Close')} onClick={()=>setSelected(null)}><X/></button><h2>{selected.suspension?t('Restore access'):t('Block access')}</h2><p>{t('{name}. Data is kept. This action does not cancel the subscription or stop Stripe billing.',{name:selected.name})}</p>{error&&<Notice tone="error">{adminError(error)}</Notice>}

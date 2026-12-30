@@ -1,3 +1,4 @@
+import {deskAdmin} from './customer-desk.js';
 import { legalAdminRoutes } from './legal-pages.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -69,6 +70,7 @@ export function adminRoutes(app,{ledger,control,store,billing,demo,secure,stripe
   router.use((req,res,next)=>requireMfa&&!req.owner.mfaSecret?res.status(403).json({error:'OWNER_MFA_REQUIRED'}):next());
   googleAdminRoutes(router,{control,demo,editable});
   if(emailPlatform)emailAdminRoutes(router,{platform:emailPlatform,control,editable,demo});
+  if(emailPlatform)deskAdmin(router,{store,control,editable,emailPlatform,demo});
   ledger?.admin(router,editable);
   legalAdminRoutes(router, control, editable);
   router.get('/overview',async(req,res)=>{

@@ -1,3 +1,4 @@
+import {customerMail} from '../shared/customer-mail.js';
 import {validatorAvailable} from './finance-einvoice.js';
 import {randomUUID,hkdfSync} from 'node:crypto';
 import {encryptControl,decryptControl} from './control-store.js';
@@ -62,17 +63,22 @@ export function normalizeInvoice(v,order,company,verified){
 }
 export function nextMessage(i,now){
  if(!i.sent?.invoice)return 'invoice';
+ if(i.stripe&&i.paid)return null;
  if(i.paid)return i.sent.paid?null:'paid';
  const reminder=Date.parse(i.issue+'T00:00:00Z')+12*86400000;
  return !i.sent.reminder&&dateOf(now)>=new Date(reminder).toISOString().slice(0,10)&&now<i.deadline?'reminder':null;
 }
-const escape=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 export function billingMessage(i,templates,kind,files){
  const country=i.customer.country,sl=country==='SI',template=templates[country][kind];
  const values={amount:(i.gross/100).toLocaleString(sl?'sl-SI':'de-DE',{style:'currency',currency:'EUR'}),due:i.due,number:i.number,product:i.product};
  const replace=s=>s.replace(/\{(number|product|amount|due)\}/g,(_,k)=>values[k]);
- const subject=replace(template.subject),text=replace(template.body)+'\n\n'+i.number+' · '+values.amount+'\n'+(i.paid?(sl?'Plačano':'Bezahlt'):(sl?'Rok plačila ':'Fällig am ')+i.due)+'\n'+i.issuer.name;
- return {subject,text,html:'<div style="background:#f3f1fb;padding:30px;font:16px/1.6 Arial;color:#272238"><div style="margin:auto;max-width:560px;border-radius:20px;background:white;padding:32px"><b style="color:#6344db">Equitensa</b><h2>'+escape(subject)+'</h2>'+escape(text).replaceAll('\n','<br>')+'</div></div>',
+ const subject=replace(template.subject);
+ const date=value=>value?.split('-').reverse().join('.');
+ const details=[replace(template.body),'',i.description||i.product,i.number+' · '+values.amount,
+   sl?(i.paid?'Plačano':'Rok plačila '+i.due):i.paid?(i.stripe?'Bezahlt über Stripe.':'Bezahlt.')+' Bitte nicht erneut überweisen.':
+   ['Fällig am '+date(i.due),'Empfänger: '+i.issuer.name,'IBAN: '+i.issuer.iban,'BIC: '+i.issuer.bic,'Verwendungszweck: '+i.number].join('\n'),
+   !sl&&kind==='invoice'&&('Im Anhang finden Sie Ihre Rechnung als ZUGFeRD-PDF und XML.'+(!i.paid?' Für die Überweisung können Sie den QR-Code im PDF scannen.':''))];
+ return {...customerMail(subject,details.filter(x=>typeof x==='string').join('\n'),sl?'Račun':kind==='invoice'?'Bestellbestätigung':kind==='paid'?'Zahlungsbestätigung':'Zahlungserinnerung',null,[i.issuer.name,i.issuer.address,i.issuer.postalCode+' '+i.issuer.city,i.issuer.email].join(' · ')),
  from:{name:i.issuer.name,address:i.issuer.email},attachments:kind==='invoice'?['pdf','xml'].map(ext=>({filename:i.number.replace(/[^\w.-]/g,'_')+'.'+ext,content:Buffer.from(files[ext],'base64'),contentType:ext==='pdf'?'application/pdf':'application/xml'})):[]};
 }
 
@@ -189,7 +195,7 @@ export function createLedger({store,control,accountKey,mail,billing,stripeFetch,
    });
  }
  function admin(router,editable){
-   const view=async()=>({...readConfig(await control.read()),items:await list()});
+   const view=async()=>({...readConfig(await control.read()),items:await list(),documentsReady:await ready(),mailMode:await mail.mode(),invoiceEnabled:process.env.PAY_INVOICES==='enabled'});
    router.get('/invoicing',async(req,res)=>req.owner.role==='owner'?res.json(await view()):res.sendStatus(403));
    router.post('/invoicing',editable,async(req,res)=>{
      try{
