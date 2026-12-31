@@ -21,6 +21,17 @@ export function describeFinding(f, L, label) {
     case 'AMOUNT_NOT_ANNUAL': return L(`Die Grundvergütung liegt typischerweise bei ${f.typical.toLocaleString('de-DE')} €. Das sieht nach Monatsbeträgen aus; verlangt sind Jahresbeträge.`, `Osnovno plačilo je običajno ${f.typical.toLocaleString('sl-SI')} €. To je videti kot mesečni znesek; zahtevani so letni zneski.`,`Typical base pay is €${f.typical.toLocaleString('de-DE')}. This looks like monthly pay. Enter annual amounts.`);
     case 'HOURLY_IMPLAUSIBLE': return L(`${n} Zeilen: Grundvergütung geteilt durch bezahlte Stunden ergibt unter 6 € oder über 400 € je Stunde.`, `${n} vrstic: osnovno plačilo, deljeno s plačanimi urami, daje manj kot 6 € ali več kot 400 € na uro.`,`In ${n} rows, base pay divided by paid hours is below €6 or above €400. Check amounts and hours.`);
     case 'BONUS_EXCEEDS_BASE': return L(`${n} Zeilen: variable Vergütung höher als die Grundvergütung. Stimmt das, oder sind Spalten vertauscht?`, `${n} vrstic: variabilno plačilo je višje od osnovnega. Ali drži, ali so stolpci zamenjani?`,`In ${n} rows, variable pay exceeds base pay. Check the column mapping.`);
+    case 'INVALID_MAPPING': return L('Ordnen Sie jede Spalte höchstens einem Feld zu.','Vsak stolpec povežite z največ enim poljem.','Assign each column to at most one field.');
+    case 'UNMAPPED_COLUMNS': return L(
+      `Weitere nicht zugeordnete Spalten (${n}): ${f.columns.join(', ')}. Diese Werte gehen nicht in die Berechnung ein.`,
+      `Drugi nepovezani stolpci (${n}): ${f.columns.join(', ')}. Te vrednosti niso vključene v izračun.`,
+      `Other unmapped columns (${n}): ${f.columns.join(', ')}. These values are excluded from the calculation.`,
+    );
+    case 'UNMAPPED_PAYROLL_COLUMNS': return L(
+      `Nicht zugeordnete Spalten mit möglichen Entgelt- oder Stundendaten (${n}): ${f.columns.join(', ')}. Ordnen Sie die Daten zu oder bestätigen Sie den Ausschluss.`,
+      `Nepovezani stolpci z morebitnimi podatki o plačah ali urah (${n}): ${f.columns.join(', ')}. Povežite jih ali potrdite izključitev.`,
+      `Unmapped columns that may contain pay or hours (${n}): ${f.columns.join(', ')}. Map them or confirm their exclusion.`,
+    );
     case 'NO_VARIABLE_PAY': return L('Keine variable Vergütung in den Daten. Falls es Boni, Zulagen oder Sachbezüge gibt, fehlen sie; der Bericht muss sie je Gruppe ausweisen (Art. 9).', 'V podatkih ni variabilnega plačila. Če obstajajo bonusi, dodatki ali ugodnosti, manjkajo; poročilo jih mora prikazati po skupinah (člen 9).');
     case 'CATEGORY_SIMILAR': return L('Ähnliche Kategorien erkannt. Meinen sie dieselbe gleiche oder gleichwertige Arbeit, führen Sie sie zusammen: sonst werden Gruppen künstlich klein und Lohnlücken verschwinden.', 'Zaznane so podobne kategorije. Če pomenijo isto enako ali enakovredno delo, jih združite: sicer so skupine umetno majhne in razlike v plačah izginejo.');
     case 'CATEGORY_SINGLE': return L('Alle Beschäftigten stehen in einer Kategorie. Ein Vergleich nach gleicher oder gleichwertiger Arbeit (Art. 4) ist so nicht möglich.', 'Vsi zaposleni so v isti kategoriji. Primerjava po enakem ali enakovrednem delu (člen 4) tako ni mogoča.');

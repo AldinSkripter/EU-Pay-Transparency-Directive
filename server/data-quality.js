@@ -159,6 +159,15 @@ export const genderGuess = value => genderCode(value) ?? genderGuesses[foldKey(t
 // ---- assessment --------------------------------------------------------------------------------------------------
 
 export const SENSITIVE_HEADER = /(^|[^a-z])(alter|age|starost|name|vorname|nachname|familienname|geburt|geboren|iban|bic|steuer|sozialversicherung|svnr|svnummer|adresse|anschrift|strasse|stra[sß]e|telefon|handy|e-?mail|religion|konfession|krankheit|behinderung|ime|priimek|rojstv|naslov|davcn|emso|birth|address|phone|tax|ssn|disab)/i;
+const PAYROLL_COLUMN = /(?:entgelt|gehalt|grundbezug|brutto|lohnart|lohnbetrag|monatslohn|jahreslohn|sonderzahlung|zuschlag|zulage|sachbezug|provision|bonus|pramie|praemie|uberstunden|arbeitsstunden|jahresstunden|wochenstunden|bezahltestunden|salary|compensation|earnings|grosspay|basepay|variablepay|overtime|allowance|commission|paidhours|weeklyhours|workinghours|annualhours|brutoplac|osnovnaplac|dodatk|placaneur)/;
+
+export function unmappedPayrollColumns(headers, records, mapping) {
+  const mapped = new Set(mapping ? Object.values(mapping) : importFields);
+  return headers.filter(header =>
+    !mapped.has(header) && !SENSITIVE_HEADER.test(header) &&
+    PAYROLL_COLUMN.test(foldKey(header)) && records.some(record => text(record[header]) !== ''),
+  );
+}
 const TOTAL_ROW = /^(summe|gesamt|insgesamt|total|skupaj|gesamtsumme|durchschnitt|povprecje)\b/i;
 
 // Looks at the unmapped columns' contents when the header gave no clue. Only proposes a column when exactly one fits.
@@ -180,6 +189,16 @@ export function suggestColumnsByContent(headers, rows, mapping) {
   return suggestions.filter((s, i, all) => all.findIndex(o => o.column === s.column) === i && all.filter(o => o.column === s.column).length === 1);
 }
 
+export function payrollReconciliation({ employees, basePay, variablePay, paidHours, variablePayMapped }) {
+  const cents = values => values.reduce((sum, amount) => sum + Math.round(amount * 100), 0);
+  return {
+    employees,
+    basePayCents: cents(basePay),
+    variablePayCents: cents(variablePay),
+    variablePayMapped,
+    paidHours: paidHours.reduce((sum, hours) => sum + hours, 0),
+  };
+}
 export function assessQuality({ headers, rows: displayRows, records, mapping, decimalSeparator = '.', applied }) {
   const findings = [];
   const add = (severity, code, extra = {}) => findings.push({ severity, code, ...extra });
@@ -190,6 +209,10 @@ export function assessQuality({ headers, rows: displayRows, records, mapping, de
 
   const missingFields = REQUIRED_FIELDS.filter(f => !col(f));
   if (missingFields.length) add('error', 'MAPPING_MISSING', { fields: missingFields, suggestions: suggestColumnsByContent(headers, records, mapping) });
+  const mappedColumns = importFields.map(col).filter(Boolean);
+  if (new Set(mappedColumns).size !== mappedColumns.length) add('error', 'INVALID_MAPPING');
+  const unusedPayroll = unmappedPayrollColumns(headers, records, mapping);
+  if (unusedPayroll.length) add('warning', 'UNMAPPED_PAYROLL_COLUMNS', { columns: unusedPayroll.slice(0, 12), count: unusedPayroll.length });
 
   const value = (i, field) => text(records[i][col(field)]);
   const amounts = Object.fromEntries(NUMERIC.map(field => {
@@ -339,11 +362,26 @@ export function assessQuality({ headers, rows: displayRows, records, mapping, de
   }
 
   // Columns that exist in the file but are not part of the report: reassurance for data minimisation.
-  const ignored = headers.filter(h => !Object.values(mapping || {}).includes(h) && !importFields.includes(h) && SENSITIVE_HEADER.test(h));
+  const unused = headers.filter(h => !mappedColumns.includes(h) && records.some(record => text(record[h]) !== ''));
+  const ignored = unused.filter(h => SENSITIVE_HEADER.test(h));
   if (ignored.length) add('info', 'SENSITIVE_COLUMNS_IGNORED', { columns: ignored.slice(0, 12) });
+  const otherUnused = unused.filter(h => !ignored.includes(h) && !unusedPayroll.includes(h));
+  if (otherUnused.length) add('info', 'UNMAPPED_COLUMNS', { columns: otherUnused.slice(0, 12), count: otherUnused.length });
 
   const count = severity => findings.filter(f => f.severity === severity).length;
-  return { summary: { rows: n, errors: count('error'), warnings: count('warning'), info: count('info'), excluded: applied?.excluded || 0, ready: count('error') === 0 && n > 0 }, findings };
+  const ready = count('error') === 0 && n > 0;
+  const reconciliation = ready ? payrollReconciliation({
+    employees: n,
+    basePay: amounts.base_annual,
+    variablePay: amounts.bonuses_annual || [],
+    variablePayMapped: !!col('bonuses_annual'),
+    paidHours: amounts.paid_hours_annual,
+  }) : null;
+  return {
+    summary: { rows: n, errors: count('error'), warnings: count('warning'), info: count('info'), excluded: applied?.excluded || 0, ready },
+    findings,
+    reconciliation,
+  };
 }
 
 // Tolerant read of a mapping sent by the browser: keeps only entries that point at a real column.

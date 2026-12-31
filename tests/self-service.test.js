@@ -21,6 +21,20 @@ test('self service purchase, mapped import, approvals, audience exports and snap
   const mapping={internal_id:'Id',gender:'Sex',job_title:'Title',worker_category:'Category',base_annual:'Annual',bonuses_annual:'Bonus',paid_hours_annual:'Hours',hours_per_week:'Weekly'};
   const preview=await (await request('/import/preview',a,{csv})).json();assert.equal(preview.count,12);assert.equal(preview.rows.length,12);
   assert.equal((await request('/import',a,{csv,mapping,year:2026})).status,201);
+  const alternate = csv.split('\n').map((line, index) => line + (index ? ',220' : ',Extra Bonus')).join('\n');
+  const review = await (await request('/import/quality', b, {csv: alternate, mapping, year: 2026})).json();
+  assert.deepEqual(review.reconciliation, {
+    employees: 12, basePayCents: 68400000, variablePayCents: 3600000, variablePayMapped: true, paidHours: 24960,
+  });
+  assert.deepEqual(review.findings.find(f => f.code === 'UNMAPPED_PAYROLL_COLUMNS').columns, ['Extra Bonus']);
+  const rejected = await request('/import', b, {csv: alternate, mapping, year: 2026, contextConfirmed: true});
+  assert.equal(rejected.status, 422);
+  assert.equal((await rejected.json()).error, 'IMPORT_UNMAPPED_PAYROLL_CONFIRMATION_REQUIRED');
+  assert.equal((await (await request('/analysis', b)).json()).snapshot, null);
+  const reviewed = await request('/import', b, {csv: alternate, mapping, year: 2026, contextConfirmed: true, unmappedPayrollConfirmed: true});
+  assert.equal(reviewed.status, 201);
+  assert.ok(store.auditEvents.some(entry => entry.action === 'import_unmapped_payroll_confirmed'));
+
   const analysis=await (await request('/analysis',a)).json();assert.equal(analysis.analysis.review_count,1);
   assert.equal((await request('/reports/pdf?prepared=true',a)).status,402);
   const checkout=await request('/billing/checkout',a,{plan:'growth',interval:'annual',...acceptance('DE',true),accepted:true,contractVersion:"pay-2026-12-30-annual-v3"});assert.equal(checkout.status,201);

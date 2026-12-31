@@ -31,7 +31,7 @@ import { lifecycleRoutes } from './data-lifecycle.js';
 import { directiveArticles } from '../shared/employer-controls.js';
 import { ingestPushRoutes, integrationKeyRoutes, resolveBatch } from './ingest.js';
 import { parseDelimited, suggestMapping, mapImportRecord, validateMapping, inspectImport, validateImportContext } from './importer.js';
-import { assessQuality, validateFixes, prepareRecords, normalizeMapping } from './data-quality.js';
+import { assessQuality, validateFixes, prepareRecords, normalizeMapping, unmappedPayrollColumns } from './data-quality.js';
 import { createAssistant, buildAssistantContext, AssistantError } from './ai-assistant.js';
 import { legalPages } from './legal-pages.js';
 import { marketContext } from './market.js';
@@ -357,11 +357,16 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
     if(errors.length)return res.status(422).json({error:'IMPORT_VALIDATION_FAILED',errors});
     const {limit}=await payCapacity(store,req.session.company.id);
     if(rows.length>limit)return res.status(422).json({error:'PLAN_EMPLOYEE_LIMIT',limit});
+    const unusedPayroll = unmappedPayrollColumns(parsed.headers, records, req.body.mapping);
+    if(unusedPayroll.length && req.body.unmappedPayrollConfirmed!==true)
+      return res.status(422).json({error:'IMPORT_UNMAPPED_PAYROLL_CONFIRMATION_REQUIRED',columns:unusedPayroll.slice(0,12)});
     const mapping=Object.fromEntries(['internal_id','gender','job_title','worker_category','job_category_kv','base_annual','bonuses_annual','paid_hours_annual','hours_per_week'].map(field=>[field,req.body.mapping?req.body.mapping[field]||'':parsed.headers.includes(field)?field:'']));
     const profile={mapping,decimalSeparator:req.body.decimalSeparator??'.',encoding:parsed.encoding||null,confirmed:true};
     const fingerprint=digest({rows,profile,version:'annual-v1',year,country:req.session.company.country});
     const snapshot=await store.saveSnapshot(req.session.company.id,year,rows,parsed.format,{fingerprint,fileHash:parsed.fileHash,structureHash:structure(parsed,year,req.session.company.country),profile,actor:req.session.user.id});
     if(batch)await store.closeIngestBatch(req.session.company.id,batch.id,'imported');
+    if(unusedPayroll.length&&!snapshot.replayed)
+      await store.audit(req.session.company.id,'import_unmapped_payroll_confirmed',{year,snapshot_id:snapshot.id,column_count:unusedPayroll.length});
     // Counts only, never the corrected values: the audit trail shows that corrections were applied at import.
     if(Object.values(prepared.applied).some(Boolean))await store.audit(req.session.company.id,'import_corrections_applied',{year,snapshot_id:snapshot.id,...prepared.applied});
     res.status(snapshot.replayed?200:201).json({snapshot:{id:snapshot.id,count:rows.length,year},replayed:!!snapshot.replayed});

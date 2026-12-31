@@ -4,6 +4,7 @@ import {normalizeEmployee} from './pay.js';
 import {validateImportContext} from './importer.js';
 import {editPayrollInput,validatePayrollEdits} from './payroll-edits.js';
 import {setImmediate} from 'node:timers/promises';
+import {unmappedPayrollColumns} from './data-quality.js';
 
 const PAGE=1000,fail=code=>{throw Error(code);};
 const comparable=(kind,row)=>kind==='hr'?{...row,source_hash:null,source_row:null}:Object.fromEntries(Object.entries(row).filter(([k])=>!['file_hash','row'].includes(k)));
@@ -53,13 +54,20 @@ export class PayrollRecords{
  async inspect(company,year,settings){return this.session(company,year,false,async a=>({state:a.state,calculation:this.cache.get(this.cacheKey(company,year,a.state))||(a.state.document?.storage==='rows-v1'?await this.calculate(a,settings):calculatePayroll(a.state.document||emptyLedger(),settings))}));}
  async stage(company,year,expectedVersion,parsed,pages,settings){return this.session(company,year,true,async a=>{
   if(a.state.version!==expectedVersion)fail('PAYROLL_VERSION_CONFLICT');
-  const document=await this.migrate(a),hash=createHash('sha256').update(document.revisionHash||''),errors=[];let errorCount=0,offset=0,added=0,duplicates=0;
+  const document=await this.migrate(a),hash=createHash('sha256').update(document.revisionHash||''),errors=[];
+  const unusedPayroll = new Set();
+  let errorCount=0,offset=0,added=0,duplicates=0;
   const addError=e=>{errorCount++;if(errors.length<50)errors.push(e);};
   // Validate all edit coordinates before touching the transaction; apply per page below.
   const edits=validatePayrollEdits(parsed,settings);
   for await(const page of pages){
    const localEdits=edits.filter(e=>e.record>offset&&e.record<=offset+page.length).map(e=>({...e,record:e.record-offset}));
    const input=editPayrollInput({...parsed,rows:page},{...settings,edits:localEdits});
+   const unused = unmappedPayrollColumns(input.headers, input.rows, settings.mapping || {});
+   if (unused.length && settings.unmappedPayrollConfirmed !== true) {
+    throw coded('IMPORT_UNMAPPED_PAYROLL_CONFIRMATION_REQUIRED', {columns: unused.slice(0,12)});
+   }
+   for (const column of unused) unusedPayroll.add(column);
    const context=validateImportContext(input.headers,input.rows,{country:settings.country,year,mode:'transactions'});
    for(const e of context)addError({...e,row:e.row?e.row+offset:e.row});
    const result=addPayrollRecords(emptyLedger(),input,settings);
@@ -72,7 +80,7 @@ export class PayrollRecords{
   }
   if(offset!==(parsed.rowCount??parsed.rows.length))fail('IMPORT_UPLOAD_CORRUPTED');
   if(errorCount)throw coded('IMPORT_VALIDATION_FAILED',{errors,errorCount});
-  if(added||a.state.document?.storage!=='rows-v1'){document.revisionHash=hash.digest('hex');await a.save(document,settings.actor,'payroll_staged',{file_hash:parsed.fileHash,...(edits.length?{edit_count:edits.length,edits_hash:ledgerHash(edits)}:{})});}
+  if(added||a.state.document?.storage!=='rows-v1'){document.revisionHash=hash.digest('hex');await a.save(document,settings.actor,'payroll_staged',{file_hash:parsed.fileHash,...(edits.length?{edit_count:edits.length,edits_hash:ledgerHash(edits)}:{}),...(unusedPayroll.size?{unmapped_payroll_column_count:unusedPayroll.size}:{})});}
   return {state:a.state,added,duplicates,calculation:await this.calculate(a,settings)};
  });}
  async approve(company,year,version,definitions,actor,settings){return this.session(company,year,true,async a=>{

@@ -8,6 +8,8 @@ import {api,Button,ArrowButton,Tag,TextField,CheckField,Notice,download,template
 import {acceptAttribute,textEncodings,formatSummary} from '../shared/import-formats.js';
 import ImportAssistant,{serializeFixes} from './ImportAssistant';
 
+import ImportReconciliation from './ImportReconciliation';
+
 const required=['internal_id','gender','job_title','worker_category','base_annual','paid_hours_annual','hours_per_week'];
 
 export default function ImportPanel({L,year,perform,busy,onImported,snapshot,batch,onBatchUsed}) {
@@ -35,7 +37,7 @@ export default function ImportPanel({L,year,perform,busy,onImported,snapshot,bat
   });
   // Re-check whenever the mapping, the decimal separator or a chosen correction changes.
   useEffect(()=>{
-    if(!preview){setQualityPending(false);return;}let current=true;setQualityPending(true);
+    if(!preview){setQualityPending(false);return;}let current=true;setQualityPending(true);setAcknowledged(false);
     const timer=setTimeout(()=>{api('/import/quality',{...payload(),mapping,decimalSeparator,fixes:serializeFixes(fixes)}).then(r=>{if(current){setQuality(r);setQualityError(null);}}).catch(e=>{if(current)setQualityError(e);}).finally(()=>{if(current)setQualityPending(false);});},250);
     return()=>{current=false;clearTimeout(timer);};
   },[preview,mapping,decimalSeparator,fixes]);
@@ -66,11 +68,12 @@ export default function ImportPanel({L,year,perform,busy,onImported,snapshot,bat
       <label className="field"><span>{L('Dezimaltrennzeichen für alle Zahlen','Decimalno ločilo za vsa števila')}</span><select disabled={busy} value={decimalSeparator} onChange={e=>{setDecimalSeparator(e.target.value);setConfirmed(false);}}><option value=".">{L('Punkt: 60000.50','Pika: 60000.50')}</option><option value=",">{L('Komma: 60000,50','Vejica: 60000,50')}</option></select></label>
       <div className="mapping-grid">{fields.map(([field,label])=><label className="field" key={field}><span>{label}{required.includes(field)?' *':''}</span><select disabled={busy} value={mapping[field]||''} onChange={e=>{setMapping(m=>({...m,[field]:e.target.value}));setConfirmed(false);}}><option value="">{L('Spalte auswählen','Izberite stolpec')}</option>{preview.headers.map(h=><option key={h}>{h}</option>)}</select></label>)}</div>
       <ImportAssistant L={L} quality={quality} pending={qualityPending} error={qualityError} fixes={fixes} setFixes={f=>{setFixes(f);setConfirmed(false);}} mapping={mapping} setMapping={m=>{setMapping(m);setConfirmed(false);}} decimalSeparator={decimalSeparator} setDecimalSeparator={v=>{setDecimalSeparator(v);setConfirmed(false);}} fieldLabel={fieldLabel} assistantAvailable={assistantAvailable} busy={busy} runAssistant={()=>api('/import/assist',{...payload(),mapping,decimalSeparator,fixes:serializeFixes(fixes),consent:true,language:L('de','sl')})}/>
+      {!qualityPending&&!qualityError&&<ImportReconciliation totals={quality?.reconciliation} L={L}/>}
       <h3>{L('Vorschau der ersten 30 Zeilen','Predogled prvih 30 vrstic')}</h3><div className="table-scroll"><table><thead><tr>{preview.headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{preview.rows.map((row,i)=><tr key={i}>{preview.headers.map(h=><td key={h}>{row[h]}</td>)}</tr>)}</tbody></table></div>
       {quality?.summary.warnings>0&&<CheckField disabled={busy} checked={acknowledged} onChange={e=>setAcknowledged(e.target.checked)}>{L('Ich habe die Hinweise gelesen und importiere die Daten trotzdem.','Opozorila sem prebral in podatke kljub temu uvozim.')}</CheckField>}
       <CheckField disabled={busy} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}>{L('Ich bestätige, dass die Daten zum ausgewählten Arbeitgeber gehören und Zuordnung, EUR, Jahresbeträge und bezahlte Stunden für dieses Berichtsjahr stimmen.','Potrjujem, da podatki pripadajo izbranemu delodajalcu in da so preslikava, EUR, letni zneski ter plačane ure za to leto pravilni.','I confirm the data belongs to the selected employer and the mapping, EUR, annual amounts and paid hours are correct.')}</CheckField>
       <Notice>{L('IDs werden mandantenbezogen pseudonymisiert. Gespeichert werden Datenstand, Datei-Prüfsumme und freigegebene Zuordnung. Die Originaldatei wird nicht gespeichert.','ID-ji se psevdonimizirajo za podjetje. Shranijo se podatkovni posnetek, kontrolna vsota datoteke in potrjena preslikava. Izvirna datoteka se ne shrani.')}</Notice>
-      <ArrowButton busy={busy} disabled={!confirmed||!!preview.contextErrors?.length||required.some(f=>!mapping[f])||!quality||qualityPending||quality.summary.errors>0||(quality.summary.warnings>0&&!acknowledged)} onClick={()=>perform(async()=>{await api('/import',{...payload(),mapping,decimalSeparator,fixes:serializeFixes(fixes),contextConfirmed:confirmed});setFile(null);setCsv('');setChoices(null);invalidate();setRevision(v=>v+1);onBatchUsed?.();await onImported();})}>{L(`Daten für ${year} prüfen & importieren`,`Preverite in uvozite podatke za ${year}`,`Review and import ${year} data`)}</ArrowButton>
+      <ArrowButton busy={busy} disabled={!confirmed||!!preview.contextErrors?.length||required.some(f=>!mapping[f])||!quality||qualityPending||!!qualityError||quality.summary.errors>0||(quality.summary.warnings>0&&!acknowledged)} onClick={()=>perform(async()=>{await api('/import',{...payload(),mapping,decimalSeparator,fixes:serializeFixes(fixes),contextConfirmed:confirmed,unmappedPayrollConfirmed:acknowledged});setFile(null);setCsv('');setChoices(null);invalidate();setRevision(v=>v+1);onBatchUsed?.();await onImported();})}>{L(`Daten für ${year} prüfen & importieren`,`Preverite in uvozite podatke za ${year}`,`Review and import ${year} data`)}</ArrowButton>
     </>}
     {history.length>0&&<><h3>{L('Importverlauf','Zgodovina uvozov')}</h3><div className="table-scroll"><table><thead><tr><th>{L('Zeitpunkt','Čas')}</th><th>{L('Format','Oblika')}</th><th>{L('Zuordnung','Preslikava')}</th><th>{L('Datei-Prüfsumme','Kontrolna vsota datoteke')}</th></tr></thead><tbody>{history.map(batch=><tr key={batch.id}><td>{new Date(batch.created_at).toLocaleString()}</td><td>{batch.format}</td><td>v{batch.mapping_version}</td><td title={batch.file_hash}>{batch.file_hash.slice(0,12)}…</td></tr>)}</tbody></table></div></>}
   </section>;
