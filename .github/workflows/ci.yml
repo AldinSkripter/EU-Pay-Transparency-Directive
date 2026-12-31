@@ -29,8 +29,14 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core
       - run: npm ci
+      - name: Install checksum-verified Mustang e-invoice validator
+        run: node scripts/setup-einvoice.mjs
       - run: node scripts/check-production.mjs
       - run: npm test
       - run: npm run build
