@@ -50,6 +50,22 @@ test('self service purchase, mapped import, approvals, audience exports and snap
   assert.equal(storedSnapshot.prepared,undefined);assert.equal(storedSnapshot.audience,undefined);assert.equal(storedSnapshot.workflow,undefined);
   const changed=structuredClone(workflow);changed.classification['Equal work'].skills='Changed criteria';
   const modified=await (await request('/workflow',a,{workflow:changed,year:2026})).json();assert.equal(modified.workflow.approval.confirmed,false);assert.equal(modified.readiness.ready,false);
+  const mismatched = {...workflow, profile: {...workflow.profile, legalName: 'Another Employer GmbH'}};
+  const response = await request('/workflow', a, {workflow: mismatched, year: 2026});
+  assert.equal(response.status, 200);
+  const corrected = await response.json();
+  assert.equal(corrected.workflow.profile.legalName, 'Test GmbH');
+  assert.equal(corrected.workflow.approval.confirmed, false);
+
+  const {company} = await (await request('/me', a)).json();
+  await store.saveWorkflow(company.id, 2026, mismatched);
+  const legacy = await (await request('/workflow', a)).json();
+  assert.equal(legacy.workflow.profile.legalName, 'Test GmbH');
+  assert.equal(legacy.workflow.approval.confirmed, false);
+  assert.equal((await request('/reports/txt?prepared=true&audience=internal', a)).status, 409);
+  const legacyDraft = await (await request('/reports/txt?audience=internal', a)).text();
+  assert.match(legacyDraft, /Test GmbH/);
+  assert.doesNotMatch(legacyDraft, /Another Employer GmbH/);
   assert.equal((await request('/reports/txt?audience=unknown',a)).status,400);
   assert.equal((await request('/import',a,{csv:csv.replaceAll('60000','61000'),mapping,year:2026})).status,201);
   assert.equal((await request('/reports/pdf?prepared=true',a)).status,409);

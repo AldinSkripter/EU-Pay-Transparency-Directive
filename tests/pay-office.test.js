@@ -110,6 +110,11 @@ test('invoice checkout, versioned AVV, role isolation, seat limits and revocatio
   assert.equal((await hr.api('analysis', undefined, id)).status, 200);
   store.orders.get('group').status = 'cancelled';
   assert.equal((await hr.api('analysis', undefined, id)).status, 403);
+  Object.assign(store.orders.get('group'), {plan: 'enterprise', status: 'sandbox_active'});
+  assert.equal((await hr.api('analysis', undefined, id)).status, 200);
+  store.orders.get(order.id).status = 'cancelled';
+  assert.equal((await hr.api('analysis', undefined, id)).status, 403);
+  assert.equal((await hr.api('pay-office/spaces').then((r) => r.json())).clients.length, 0);
 });
 test('simulation uses both bases and unrounded gaps, with no mutation', () => {
   const rows = [

@@ -43,7 +43,7 @@ import {payOffice} from './pay-office.js';
 import { demoRows } from './demo.js';
 import { reportCsv, reportXml, reportPdf, reportText, reportJson, reportXlsx, reportHtml } from './reports.js';
 import { assessmentAudiences, assessmentJson, assessmentText, assessmentPdf, assessmentCsv, assessmentXlsx, assessmentXml, assessmentHtml } from './assessment.js';
-import { validateWorkflow, readiness } from './workflow.js';
+import { bindWorkflowEmployer, validateWorkflow, readiness } from './workflow.js';
 import { billingRoutes, plans, verifyStripeEvent, subscriptionPlan } from './billing.js';
 import { regulatory, reportingPlan } from './regulatory.js';
 import { MemoryControlStore } from './control-store.js';
@@ -295,7 +295,10 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
     res.json({snapshotId:snapshot?.id || null,categories:[...new Set(rows.map(r=>r.worker_category))].sort().map(category=>({category,titles:[...new Set(rows.filter(r=>r.worker_category===category).map(r=>r.job_title))].sort()}))});
   });
   app.get('/api/workflow',async(req,res)=> {
-    const year=yearValue(req.query.year),snapshot=await store.latestSnapshot(req.session.company.id,year), workflow=await store.getWorkflow(req.session.company.id,year);
+    const company = req.session.company;
+    const year = yearValue(req.query.year);
+    const [snapshot, saved] = await Promise.all([store.latestSnapshot(company.id, year), store.getWorkflow(company.id, year)]);
+    const workflow = bindWorkflowEmployer(saved, company.name);
     res.json({workflow,readiness:readiness(workflow,analyze(snapshot?.rows || []),snapshot)});
   });
   app.get('/api/reporting-plan',async(req,res)=> {
@@ -307,9 +310,20 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
   });
   app.post('/api/workflow',async(req,res)=> {
     if(req.body.workflow?.jobEvaluation?.mode==='scored' && (await store.activeOrder(req.session.company.id))?.plan==='starter')return res.status(402).json({error:'PREPARE_REQUIRED'});
-    const year=yearValue(req.body.year),snapshot=await store.latestSnapshot(req.session.company.id,year);
+    const company = req.session.company;
+    const year = yearValue(req.body.year), snapshot = await store.latestSnapshot(company.id, year);
     let workflow;
-    try { workflow=validateWorkflow(req.body.workflow,snapshot,await store.getWorkflow(req.session.company.id,year)); } catch(e) { return res.status(409).json({error:e.message}); }
+    try {
+      const input = req.body.workflow;
+      const previous = bindWorkflowEmployer(await store.getWorkflow(company.id, year), company.name);
+      const withEmployer = input && !input.profile?.legalName
+        ? { ...input, profile: { ...input.profile, legalName: company.name } }
+        : input;
+      workflow = validateWorkflow(withEmployer, snapshot, previous);
+      workflow = bindWorkflowEmployer(workflow, company.name);
+    } catch (e) {
+      return res.status(409).json({error:e.message});
+    }
     await store.saveWorkflow(req.session.company.id,year,workflow);
     await store.audit(req.session.company.id,'workflow_saved',{year,snapshot_id:snapshot.id});
     res.json({workflow,readiness:readiness(workflow,analyze(snapshot.rows),snapshot)});
@@ -416,7 +430,7 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
     // Art. 9(9) and Art. 29(3)(c): the previous four years stay available (not in the public summary).
     snapshot.history=[];
     if (audience!=='public') for (let back=1;back<=4 && year-back>=2000;back++) {const previous=await store.latestSnapshot(company.id,year-back);if(previous)snapshot.history.push({id:previous.id,year:year-back,rows:previous.rows});}
-    snapshot.workflow=await store.getWorkflow(company.id,year);
+    snapshot.workflow=bindWorkflowEmployer(await store.getWorkflow(company.id,year), company.name);
     if (snapshot.workflow.snapshotId !== snapshot.id) snapshot.workflow={};
     const {paid,limit}=await payCapacity(store,company.id);
     if(req.query.prepared==='true'&&!paid)return res.status(402).json({error:'SUBSCRIPTION_REQUIRED'});

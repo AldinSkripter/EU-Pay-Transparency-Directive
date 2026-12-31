@@ -1,7 +1,7 @@
 import {payCapacity,overCapacity} from './pay-capacity.js';
 import { obligation } from '../shared/plans.js';
 import { analyze } from './pay.js';
-import { readiness } from './workflow.js';
+import { bindWorkflowEmployer, readiness } from './workflow.js';
 import { evaluationCompleteness, remediationComplete } from './employer-input.js';
 import { reportLanguage, countryNames } from './report-i18n.js';
 import { requestState, summarize, renderDocument, mimeFor } from './worker-rights.js';
@@ -53,7 +53,7 @@ export async function evidenceDocument(store, company, year, today = new Date().
   const language = reportLanguage(company.country), t = text[language];
   if(snapshot===undefined)snapshot = await store.latestSnapshot(company.id, year);
   const analysis = snapshot ? analyze(snapshot.rows, { suppress: false }) : null;
-  let workflow = snapshot ? await store.getWorkflow(company.id, year) : {};
+  let workflow = snapshot ? bindWorkflowEmployer(await store.getWorkflow(company.id, year), company.name) : {};
   if (!snapshot || workflow.snapshotId !== snapshot.id) workflow = {};
   const criteria = await store.companyDocument(company.id, 'pay_criteria');
   const notice = await store.rightsNotice(company.id, year);

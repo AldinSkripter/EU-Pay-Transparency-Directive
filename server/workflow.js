@@ -3,6 +3,15 @@ import { validateEvaluation, evaluationCompleteness, remediationProof, remediati
 import { isEuReportingYear } from '../shared/plans.js';
 const text = (value, max = 3000) => typeof value === 'string' && value.length <= max ? value.trim() : '';
 const validDate=value=>typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
+
+export function bindWorkflowEmployer(workflow, companyName) {
+  if (!workflow.profile || workflow.profile.legalName === companyName) return workflow;
+  return {
+    ...workflow,
+    profile: { ...workflow.profile, legalName: companyName },
+    approval: { ...workflow.approval, confirmed: false, consulted: false },
+  };
+}
 export function validateWorkflow(input, snapshot, previous = {}) {
   if (!input || typeof input !== 'object' || !snapshot || input.snapshotId !== snapshot.id) throw new Error('SNAPSHOT_CHANGED');
   const categories = [...new Set(snapshot.rows.map(r => r.worker_category))];
