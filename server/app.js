@@ -327,8 +327,14 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
       return res.status(409).json({error:e.message});
     }
     await store.saveWorkflow(req.session.company.id,year,workflow);
-    await store.audit(req.session.company.id,'workflow_saved',{year,snapshot_id:snapshot.id});
-    res.json({workflow,readiness:readiness(workflow,analyze(snapshot.rows),snapshot)});
+    const reportReadiness = readiness(workflow,analyze(snapshot.rows),snapshot);
+    await store.audit(req.session.company.id,'workflow_saved',{
+      year,
+      snapshot_id:snapshot.id,
+      actor:req.session.user.id,
+      payroll_control_totals_match:!reportReadiness.missing.some(item => item.detail === 'sourceTotalRequired' || item.detail === 'sourceTotalMismatch'),
+    });
+    res.json({workflow,readiness:reportReadiness});
   });
   const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const structure = (parsed,country) => digest({format:parsed.format,headers:parsed.headers,sheet:parsed.sheet||null,path:parsed.recordPath||null,country});

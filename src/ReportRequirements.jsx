@@ -4,6 +4,11 @@ import { Notice } from './ui';
 export default function ReportRequirements({ L, missing = [], onGo }) {
   if (!missing.length) return null;
   const labels = {
+    payrollReference:L('Referenz der Lohnabrechnung','Sklic obračuna','Payroll summary reference'),
+    payrollEmployees:L('Personenzahl laut Abrechnung','Število oseb','People covered'),
+    payrollBase:L('Grundvergütung laut Abrechnung','Osnovna plača','Base pay'),
+    payrollVariable:L('Zusätzliche Vergütung laut Abrechnung','Dodatki','Additional pay'),
+    payrollHours:L('Bezahlte Stunden laut Abrechnung','Plačane ure','Paid hours'),
     payroll:L('Jahresdaten importieren','Uvozite letne podatke'),
     currentSnapshot:L('Aktuellen Datenstand prüfen und speichern','Preverite in shranite trenutne podatke'),
     legalName:L('Rechtlichen Unternehmensnamen ergänzen','Dopolnite pravno ime podjetja'),
@@ -21,6 +26,9 @@ export default function ReportRequirements({ L, missing = [], onGo }) {
   };
   const details={methodology:L('Methode','Metoda'),reference:L('Belegreferenz','Referenca dokazila'),assessedBy:L('Bewertende Person','Ocenjevalec'),assessedOn:L('Bewertungsdatum','Datum vrednotenja'),genderNeutralConfirmed:L('Geschlechtsneutrale Anwendung bestätigen','Potrdite spolno nevtralno uporabo'),weights:L('Gewichte auf 100 % abstimmen','Uskladite uteži na 100 %')};
   return <Notice tone="error"><strong>{L('Diese Angaben fehlen im gespeicherten Bericht:','V shranjenem poročilu manjkajo ti podatki:')}</strong><ul>{missing.map((item,index)=><li key={`${item.step}-${item.field}-${item.category || index}`}>
-    <button className="text-button" type="button" onClick={()=>onGo(item.step)}>{labels[item.field] || item.field}{item.category ? ` · ${item.field==='evaluation' ? details[item.category] || item.category : item.category}` : ''}</button> <small>Art. {item.article}</small>
+    <button className="text-button" type="button" onClick={()=>onGo(item.step)}>{labels[item.field] || item.field}{item.category ? ` · ${item.field==='evaluation' ? details[item.category] || item.category : item.category}` : ''}</button>
+    {item.detail==='sourceTotalMismatch' && <small> {L('Weicht vom Import ab','Odstopa od uvoza','Differs from imported data')}</small>}
+    {item.detail==='sourceTotalRequired' && <small> {L('Gültige Angabe fehlt','Manjka veljaven podatek','A valid value is required')}</small>}
+    {item.article && <small> Art. {item.article}</small>}
   </li>)}</ul></Notice>;
 }

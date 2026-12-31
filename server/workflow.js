@@ -1,6 +1,7 @@
 import { validateLeaveOutcome, assessmentCompleteness } from './assessment-input.js';
 import { validateEvaluation, evaluationCompleteness, remediationProof, remediationComplete } from './employer-input.js';
 import { isEuReportingYear } from '../shared/plans.js';
+import { reconciliationFindings, reconciliationInput } from './payroll-reconciliation.js';
 const text = (value, max = 3000) => typeof value === 'string' && value.length <= max ? value.trim() : '';
 const validDate=value=>typeof value==='string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
 
@@ -26,7 +27,7 @@ export function validateWorkflow(input, snapshot, previous = {}) {
     return [category, { explanation:text(entry.explanation), action:text(entry.action), owner:text(entry.owner,255), due:validDate(entry.due) ? entry.due : '', justified:entry.justified === true, remedied:entry.remedied === true && remediationComplete(proof, snapshot.id), proof }];
   }));
   const count = Number(input.profile?.headcount);
-  const document = { snapshotId:snapshot.id, profile:{ legalName:text(input.profile?.legalName,255), headcount:Number.isInteger(count) && count > 0 && count <= 1000000 ? count : null, payrollComplete:input.profile?.payrollComplete === true }, classification, reviews,
+  const document = { snapshotId:snapshot.id, profile:{ legalName:text(input.profile?.legalName,255), headcount:Number.isInteger(count) && count > 0 && count <= 1000000 ? count : null, payrollComplete:input.profile?.payrollComplete === true, ...reconciliationInput(input.profile) }, classification, reviews,
     approval:{ manager:text(input.approval?.manager,255), representatives:text(input.approval?.representatives), confirmed:input.approval?.confirmed === true, consulted:input.approval?.consulted === true },
     // Art. 4(4): the criteria for comparing the value of work are agreed with workers' representatives where such representatives exist.
     criteriaAgreement:{ status:['agreed','no_representatives','pending'].includes(input.criteriaAgreement?.status) ? input.criteriaAgreement.status : '', note:text(input.criteriaAgreement?.note,500) },
@@ -49,9 +50,10 @@ export function readiness(workflow, analysis, snapshot) {
   const current = !!snapshot && workflow?.snapshotId === snapshot.id;
   const headcount=workflow?.profile?.headcount || analysis.count;
   const reportingRequiredByEu=isEuReportingYear(headcount,snapshot?.reporting_year);
+  const reconciliation = current ? reconciliationFindings(workflow.profile, snapshot.rows) : [];
   const checks = [
     {id:'data',done:!!snapshot && analysis.count > 0},
-    {id:'profile',done:current && !!workflow.profile?.legalName && workflow.profile.headcount >= analysis.count && workflow.profile.payrollComplete === true},
+    {id:'profile',done:current && !!workflow.profile?.legalName && workflow.profile.headcount >= analysis.count && workflow.profile.payrollComplete === true && !reconciliation.length},
     {id:'categories',done:current && ['agreed','no_representatives'].includes(workflow.criteriaAgreement?.status) && evaluationCompleteness(workflow.jobEvaluation,snapshot.rows).ready && analysis.groups.every(g => ['skills','effort','responsibility','conditions'].every(key => !!workflow.classification?.[g.category]?.[key]))},
     {id:'reviews',done:current && analysis.groups.filter(g=>g.explanation_required || g.review_required).every(g=> { const r=workflow.reviews?.[g.category]; return !!r?.explanation && (r.justified || (!!r.action && !!r.owner && !!r.due)); })},
     {id:'approval',done:current && !!workflow.approval?.manager && !!workflow.approval?.representatives && workflow.approval.confirmed && workflow.approval.consulted},
@@ -61,6 +63,7 @@ export function readiness(workflow, analysis, snapshot) {
   if (!snapshot || !analysis.count) need('data','payroll','3, 9');
   if (!current) need('profile','currentSnapshot','9(6)');
   if (current) {
+    for (const finding of reconciliation) missing.push({step:'profile', ...finding});
     if (!workflow.profile?.legalName) need('profile','legalName','2, 9');
     if (!(workflow.profile?.headcount >= analysis.count)) need('profile','headcount','9(2)–(5)');
     if (!workflow.profile?.payrollComplete) need('profile','payrollComplete','3(1)(a)–(b)');

@@ -47,13 +47,13 @@ export const PAY_METHOD = 'EU-2023-970-Baseline-v1.0';
 
 // For near-boundary decisions compare exact rational totals, including unequal hours.
 // The tolerance only selects the exact path. It never pushes a result above 5%.
-function fraction(n) {
+export function fraction(n) {
   const [mantissa,exponent='0']=String(n).split('e');
   const [whole,part='']=mantissa.split('.');
   const scale=part.length-Number(exponent);
   return [BigInt(whole+part)*10n**BigInt(Math.max(-scale,0)),10n**BigInt(Math.max(scale,0))];
 }
-function add([a,b],[c,d]){
+export function add([a,b],[c,d]){
   let x=b,y=d;
   while(y)[x,y]=[y,x%y];
   return [a*(d/x)+c*(b/x),b*(d/x)];

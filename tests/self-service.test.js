@@ -48,7 +48,16 @@ test('self service purchase, mapped import, approvals, audience exports and snap
   assert.equal(refused.status,422);
   assert.deepEqual(await refused.json(),{error:'PLAN_EMPLOYEE_LIMIT',limit:249});
   assert.equal((await (await request('/analysis',a)).json()).snapshot.id,analysis.snapshot.id);
-  const workflow={jobEvaluation:documentedEvaluation(['Equal work']),criteriaAgreement:{status:'agreed'},snapshotId:analysis.snapshot.id,profile:{legalName:'Test GmbH',headcount:180,payrollComplete:true},classification:{'Equal work':{skills:'Degree and competence evidence',effort:'Mental effort evidence',responsibility:'System risk',conditions:'Same work environment'}},reviews:{'Equal work':{explanation:'Differences reviewed; pay correction needed',action:'Salary adjustment',owner:'HR lead',due:'2027-06-01',justified:false}},approval:{manager:'Managing director',representatives:'Methodology discussed with works council 2027-01-10',confirmed:true,consulted:true}};
+  const workflow={jobEvaluation:documentedEvaluation(['Equal work']),criteriaAgreement:{status:'agreed'},snapshotId:analysis.snapshot.id,profile:{legalName:'Test GmbH',headcount:180,payrollComplete:true,payrollReference:'2026 Payroll',payrollEmployees:'12',payrollBase:'684000',payrollVariable:'36000',payrollHours:'24960'},classification:{'Equal work':{skills:'Degree and competence evidence',effort:'Mental effort evidence',responsibility:'System risk',conditions:'Same work environment'}},reviews:{'Equal work':{explanation:'Differences reviewed; pay correction needed',action:'Salary adjustment',owner:'HR lead',due:'2027-06-01',justified:false}},approval:{manager:'Managing director',representatives:'Methodology discussed with works council 2027-01-10',confirmed:true,consulted:true}};
+  for (const [field, value] of Object.entries({payrollReference:'', payrollEmployees:'13', payrollBase:'684000.01', payrollVariable:'0', payrollHours:'24959.99'})) {
+    const incorrect = {...workflow, profile:{...workflow.profile,[field]:value}};
+    const review = await (await request('/workflow',a,{workflow:incorrect,year:2026})).json();
+    assert.equal(review.readiness.ready,false);
+    assert.ok(review.readiness.missing.some(item=>item.field===field));
+    assert.equal((await request('/reports/txt?prepared=true&audience=internal',a)).status,409);
+  }
+  const changedTotals=await (await request('/workflow',a,{workflow,year:2026})).json();
+  assert.equal(changedTotals.workflow.approval.confirmed,false);
   const saved=await request('/workflow',a,{workflow,year:2026});assert.equal(saved.status,200);assert.equal((await saved.json()).readiness.ready,true);
   const route=await (await request('/reporting-plan?year=2026&audience=authority',a)).json();
   assert.equal(route.euMinimum.dueForReferenceYear,'2027-06-07');assert.equal(route.recipient.indicators,'a-g');

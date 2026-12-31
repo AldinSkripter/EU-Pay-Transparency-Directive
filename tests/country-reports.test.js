@@ -72,7 +72,7 @@ async function prepareCompany({ store, request }, country) {
     jobEvaluation: documentedEvaluation(['Engineering', 'Small', 'Support']),
     snapshotId: analysis.snapshot.id, reportingDate: '2020-01-31',
     criteriaAgreement: { status: 'agreed', note: 'Works council agreement recorded' },
-    profile: { headcount: 200, payrollComplete: true }, classification,
+    profile: { headcount: 200, payrollComplete: true, payrollReference: 'Synthetic summary 2026', payrollEmployees: '37', payrollBase: '1840000', payrollVariable: '90000', payrollHours: '76960' }, classification,
     reviews: { Engineering: { explanation: 'Seniority mix is being reviewed', action: 'Salary adjustment', owner: 'HR lead', due: '2027-03-01', justified: false }, Small: { explanation: 'Different job levels, documented with the works council', justified: true } },
     approval: { manager: 'Dr. Managing Director', representatives: 'Works council consulted on 2027-01-10', confirmed: true, consulted: true },
     assessment: { previousMeasures: 'First assessment, no earlier measures to evaluate', leaveReturn: { Engineering: 'Two returners received the general increase' } },

@@ -12,7 +12,7 @@ export const referenceRows = Array.from({ length: 16 }, (_, i) => normalizeEmplo
 
 export const referenceWorkflow = {
   snapshotId: 'synthetic-reference-2026',
-  profile: { legalName: 'Synthetic reference employer', headcount: 16, payrollComplete: true },
+  profile: { legalName: 'Synthetic reference employer', headcount: 16, payrollComplete: true, payrollReference: 'Synthetic payroll summary', payrollEmployees: '16', payrollBase: '720000', payrollVariable: '60000', payrollHours: '20000' },
   jobEvaluation: documentedEvaluation(['Reference category']),
   classification: { 'Reference category': { skills: 'Synthetic skills', effort: 'Synthetic effort', responsibility: 'Synthetic responsibility', conditions: 'Synthetic conditions' } },
   criteriaAgreement: { status: 'agreed', note: 'Synthetic agreement' },
