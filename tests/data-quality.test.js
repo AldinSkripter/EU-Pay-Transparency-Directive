@@ -70,7 +70,8 @@ test('thousands separators read as decimals are flagged before they silently bec
   const finding = result.findings.filter(f => f.code === 'THOUSANDS_AS_DECIMAL');
   assert.deepEqual(finding.map(f => f.field), ['base_annual', 'paid_hours_annual']);
   assert.deepEqual(finding[0].fix, { type: 'decimalSeparator', value: ',' });
-  assert.equal(result.summary.errors, 0, 'it is a warning: the numbers are readable, the meaning is doubtful');
+  assert.equal(find(result, 'NUMBER_FORMAT').field, 'base_annual');
+  assert.equal(result.summary.errors, 1, 'ambiguous money requires correction before import');
 });
 
 test('monthly amounts instead of annual ones are recognised and can be multiplied after the user chooses a factor', () => {
@@ -183,12 +184,12 @@ test('required fields without a column: content-based suggestions only when exac
   const rows = Array.from({ length: 10 }, (_, i) => ({ Nr: `${1000 + i}`, 'Merkmal X': i % 2 ? 'w' : 'm', 'Stunden pro Woche': i % 3 ? '40' : '20', Anstellung: 'Vollzeit', Alter: `${30 + i}` }));
   const partial = { internal_id: 'Nr' };
   const suggestions = suggestColumnsByContent(heads, rows, partial);
-  assert.deepEqual(suggestions.map(s => s.field).sort(), ['gender', 'hours_per_week'].sort());
+  assert.deepEqual(suggestions.map(s => s.field), ['gender']);
   assert.equal(suggestions.find(s => s.field === 'gender').column, 'Merkmal X');
-  assert.equal(suggestions.find(s => s.field === 'hours_per_week').column, 'Stunden pro Woche', 'age 30-39 sits in the same range but its header marks it as personal');
+  assert.equal(suggestions.find(s => s.field === 'hours_per_week'), undefined);
   const result = assessQuality({ headers: heads, rows: rows.map((_, i) => i + 2), records: rows, mapping: partial });
   const missing = find(result, 'MAPPING_MISSING');
-  assert.ok(missing.fields.includes('gender') && missing.suggestions.length === 2);
+  assert.ok(missing.fields.includes('gender') && missing.suggestions.length === 1);
 });
 
 test('fixes are validated: unknown keys, bad rows, bad factors, unmapped fields', () => {

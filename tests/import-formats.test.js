@@ -4,6 +4,7 @@ import * as XLSX from 'xlsx';
 import iconv from 'iconv-lite';
 import { parseImportInput } from '../server/file-parser.js';
 import { suggestMapping, parseFixedWidth } from '../server/importer.js';
+import { suggestPayrollMapping } from '../server/payroll-ledger.js';
 import { makeZip } from './helpers.js';
 import { textEncodingIds } from '../shared/import-formats.js';
 
@@ -19,6 +20,25 @@ const expectTable = (result, format) => {
 };
 const workbook = (rows = [headers, ...people], name = 'Lohn') => { const book = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name); return book; };
 const writeBook = (bookType, book = workbook()) => XLSX.write(book, { type: 'buffer', bookType });
+
+test('workbook preserves padded payroll IDs while keeping money unrounded', async () => {
+  const book = workbook([headers, [1, 'weiblich', 'Engineer', 'L3', 60000.25, 2080, 40]]);
+  book.Sheets.Lohn.A2.z = '00000';
+  book.Sheets.Lohn.E2.z = '#,##0';
+  const result = await parse(writeBook('xlsx', book));
+  assert.equal(result.rows[0].Personalnummer, '00001');
+  assert.equal(result.rows[0].Jahresgrundvergütung, '60000.25');
+});
+
+test('vendor aliases preserve ID ambiguity and never treat a payroll component as a booking ID', () => {
+  assert.equal(suggestMapping(['PERSON_ID_EXTERNAL']).mapping.internal_id, 'PERSON_ID_EXTERNAL');
+  assert.equal(suggestMapping(['PERSON_ID_EXTERNAL', 'USERID']).mapping.internal_id, undefined);
+  assert.equal(suggestMapping(['Gross Pay', 'Fixed Salary', 'Target Bonus']).mapping.base_annual, undefined);
+  const headers = ['Worker ID', 'Pay Period', 'Pay Component ID', 'Amount'];
+  assert.deepEqual(suggestPayrollMapping(headers, 'transactions'), {
+    internal_id: 'Worker ID', period: 'Pay Period', pay_code: 'Pay Component ID', amount: 'Amount',
+  });
+});
 
 test('spreadsheet formats: xlsx, xls, ods, Excel 2003 XML and HTML tables saved as .xls', async () => {
   for (const [bookType, format] of [['xlsx', 'xlsx'], ['biff8', 'xls'], ['ods', 'ods'], ['xlml', 'spreadsheetml'], ['html', 'html']]) {

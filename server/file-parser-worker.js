@@ -97,10 +97,19 @@ function fromWorkbook(workbook, format, options) {
   const ws=workbook.Sheets[sheet];
   const range=XLSX.utils.decode_range(ws['!fullref'] || ws['!ref'] || 'A1');
   if(range.e.r-headerRow+1>10000 || range.e.c>199)fail('INVALID_ROW_COUNT');
+  for (const [address, cell] of Object.entries(ws)) {
+    if (address.startsWith('!') || cell.t !== 'n' || !Number.isSafeInteger(cell.v) || cell.v < 0 ||
+        typeof cell.z !== 'string' || !/^0{2,32}$/.test(cell.z)) continue;
+    const digits = String(cell.v);
+    if (digits.length >= cell.z.length) continue;
+    // Keep explicit identifier padding without importing displayed dates or rounded currency values.
+    cell.t = 's';
+    cell.v = digits.padStart(cell.z.length, '0');
+  }
   const table=XLSX.utils.sheet_to_json(ws,{header:1,range:headerRow-1,raw:true,defval:'',blankrows:false});
   return tableResult(table,{format,sheets,sheet,headerRow});
 }
-const readWorkbook=(data,type)=>XLSX.read(data,{type,cellFormula:true,bookVBA:true,cellDates:false,sheetRows:10003});
+const readWorkbook=(data,type)=>XLSX.read(data,{type,cellFormula:true,bookVBA:true,cellDates:false,cellNF:true,sheetRows:10003});
 
 // ---- Text ------------------------------------------------------------------------------------------------
 function decode(bytes,encoding) {

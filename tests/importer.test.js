@@ -29,6 +29,8 @@ test('decimal convention is explicit and grouping, exponents and mixed conventio
   assert.throws(()=>mapImportRecord(row));
   for (const value of ['60.000,50','60,000.50','1e5','0x10','60000 EUR','']) assert.throws(()=>mapImportRecord({...row,base_annual:value},undefined,','));
   assert.throws(()=>mapImportRecord(row,undefined,'auto'));
+  assert.throws(() => mapImportRecord({...row, base_annual: '60.000', hours_per_week: '40'}), /INVALID_BASE_ANNUAL/);
+  assert.throws(() => mapImportRecord({...row, bonuses_annual: '1,200'}, undefined, ','), /INVALID_BONUSES_ANNUAL/);
 });
 test('mapping rejects reused columns and missing required fields', () => {
   assert.throws(()=>validateMapping({},['id']));

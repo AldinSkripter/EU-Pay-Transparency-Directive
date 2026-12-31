@@ -2,7 +2,7 @@
 // It does two things: it finds what is wrong or suspicious in the mapped data (assessQuality) and it applies the
 // corrections the user chose (validateFixes + prepareRecords). Nothing is changed silently: every correction is an
 // explicit entry in `fixes` that the user selected, and the source is never modified; chunk uploads are temporarily retained encrypted until deletion/expiry.
-import { importFields, foldKey, genderCode } from './importer.js';
+import { importFields, foldKey, genderCode, validAnnualMoney } from './importer.js';
 import { SMALL_GROUP_MINIMUM } from './pay.js';
 
 export const REQUIRED_FIELDS = ['internal_id', 'gender', 'job_title', 'worker_category', 'base_annual', 'paid_hours_annual', 'hours_per_week'];
@@ -162,14 +162,13 @@ export const SENSITIVE_HEADER = /(^|[^a-z])(alter|age|starost|name|vorname|nachn
 const TOTAL_ROW = /^(summe|gesamt|insgesamt|total|skupaj|gesamtsumme|durchschnitt|povprecje)\b/i;
 
 // Looks at the unmapped columns' contents when the header gave no clue. Only proposes a column when exactly one fits.
-export function suggestColumnsByContent(headers, rows, mapping, sep = '.') {
+export function suggestColumnsByContent(headers, rows, mapping) {
   const used = new Set(Object.values(mapping || {}));
   const free = headers.filter(h => !used.has(h) && !SENSITIVE_HEADER.test(h));
   const suggestions = [];
   const stats = Object.fromEntries(free.map(h => {
     const values = rows.map(r => text(r[h])).filter(Boolean);
-    const numbers = values.map(v => parseAmount(v, sep)).filter(Number.isFinite);
-    return [h, { values, distinct: new Set(values), numeric: values.length ? numbers.length / values.length : 0, median: median(numbers) }];
+    return [h, { values, distinct: new Set(values) }];
   }));
   const only = (field, fits) => {
     if (mapping?.[field]) return;
@@ -177,8 +176,7 @@ export function suggestColumnsByContent(headers, rows, mapping, sep = '.') {
     if (found.length === 1) suggestions.push({ field, column: found[0] });
   };
   only('gender', s => s.distinct.size <= 6 && s.values.every(v => genderGuess(v)));
-  only('hours_per_week', s => s.numeric >= 0.95 && s.median >= 3 && s.median <= 60);
-  only('paid_hours_annual', s => s.numeric >= 0.95 && s.median >= 150 && s.median <= 3500);
+  // A numeric range cannot distinguish hours from monetary amounts or codes.
   return suggestions.filter((s, i, all) => all.findIndex(o => o.column === s.column) === i && all.filter(o => o.column === s.column).length === 1);
 }
 
@@ -191,10 +189,17 @@ export function assessQuality({ headers, rows: displayRows, records, mapping, de
   const n = records.length, all = [...Array(n).keys()];
 
   const missingFields = REQUIRED_FIELDS.filter(f => !col(f));
-  if (missingFields.length) add('error', 'MAPPING_MISSING', { fields: missingFields, suggestions: suggestColumnsByContent(headers, records, mapping, decimalSeparator) });
+  if (missingFields.length) add('error', 'MAPPING_MISSING', { fields: missingFields, suggestions: suggestColumnsByContent(headers, records, mapping) });
 
   const value = (i, field) => text(records[i][col(field)]);
-  const amounts = Object.fromEntries(NUMERIC.map(field => [field, col(field) ? all.map(i => parseAmount(value(i, field), decimalSeparator)) : null]));
+  const amounts = Object.fromEntries(NUMERIC.map(field => {
+    if (!col(field)) return [field, null];
+    return [field, all.map(i => {
+      const raw = value(i, field);
+      if ((field === 'base_annual' || field === 'bonuses_annual') && !validAnnualMoney(raw, decimalSeparator)) return NaN;
+      return parseAmount(raw, decimalSeparator);
+    })];
+  }));
 
   // Rows that are not employees at all: totals and fully blank lines.
   const idColumn = col('internal_id');
@@ -224,8 +229,14 @@ export function assessQuality({ headers, rows: displayRows, records, mapping, de
     if (empty.length) add('error', field === 'bonuses_annual' ? 'BONUS_EMPTY' : 'MISSING_VALUE', { field, count: empty.length, rows: list(empty), cells: cells(empty, field), ...(field === 'bonuses_annual' ? { fix: { type: 'emptyBonusAsZero' } } : {}) });
     const unreadable = all.filter(i => !skip.has(i) && value(i, field) && Number.isNaN(amounts[field][i]));
     if (unreadable.length) {
-      const fixable = unreadable.every(i => cleanAmount(value(i, field), decimalSeparator) !== null);
-      const alternative = unreadable.every(i => strict(other(decimalSeparator)).test(value(i, field)));
+      const money = field === 'base_annual' || field === 'bonuses_annual';
+      const fixable = unreadable.every(i => {
+        const cleaned = cleanAmount(value(i, field), decimalSeparator);
+        return money ? validAnnualMoney(cleaned, decimalSeparator) : cleaned !== null;
+      });
+      const alternative = unreadable.every(i => money
+        ? validAnnualMoney(value(i, field), other(decimalSeparator))
+        : strict(other(decimalSeparator)).test(value(i, field)));
       numberFixable ||= fixable;
       add('error', 'NUMBER_FORMAT', { field, count: unreadable.length, rows: list(unreadable), cells: cells(unreadable, field), ...(fixable ? { fix: { type: 'normalizeNumbers' } } : alternative ? { fix: { type: 'decimalSeparator', value: other(decimalSeparator) } } : {}) });
     }

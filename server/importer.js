@@ -4,16 +4,16 @@ import {payImportLimits} from '../shared/pay-import-limits.js';
 
 export const importFields = ['internal_id','gender','job_title','worker_category','job_category_kv','base_annual','bonuses_annual','paid_hours_annual','hours_per_week'];
 const aliases = {
-  internal_id: ['Personalnummer','Employee ID','Šifra zaposlenega','Personal-Nr','Personalnummer/in','Matična številka zaposlenega','Pers.-Nr.','Personalnr','Mitarbeiternummer','PNR','DN-Nr','Dienstnehmernummer','Mitarbeiter-ID','Šifra delavca','Številka zaposlenega','Evidenčna številka'],
+  internal_id: ['Personalnummer','Employee ID','Worker ID','PERSON_ID_EXTERNAL','USERID','Šifra zaposlenega','Personal-Nr','Personalnummer/in','Matična številka zaposlenega','Pers.-Nr.','Personalnr','Mitarbeiternummer','PNR','DN-Nr','Dienstnehmernummer','Mitarbeiter-ID','Šifra delavca','Številka zaposlenega','Evidenčna številka'],
   gender: ['Geschlecht','Spol','Sex','Gender','Geschl.','Spol zaposlenega','Geschlecht (m/w/d)'],
   job_title: ['Tätigkeit','Job title','Delovno mesto','Berufsbezeichnung','Position','Stelle','Funktion','Stellenbezeichnung','Beschäftigung','Naziv delovnega mesta','Poklic','Funkcija'],
   worker_category: ['Worker category','Enakovredna kategorija','Vergleichsgruppe','Entgeltgruppe','Verwendungsgruppe','Gehaltsgruppe','Tarifgruppe','Job family','Plačilni razred','Tarifni razred','Kategorija zaposlenih'],
   job_category_kv: ['KV-Stufe','Stopnja KP','KV-Einstufung','Kollektivvertrag Stufe','Tarifstufe','Verwendungsgruppenjahr'],
   // Only explicitly annual amounts: generic Bruttogehalt/Bruto plača are ambiguous.
-  base_annual: ['Jahresgrundvergütung','Annual base pay','Letno osnovno plačilo','Jahresgrundbezug','Letna osnovna bruto plača','Jahresgrundgehalt','Grundgehalt jährlich','Basic annual salary','Letna osnovna plača','Letna osnovna bruto plača zaposlenega'],
-  bonuses_annual: ['Jährliche variable Vergütung','Annual variable pay','Letno variabilno plačilo','Jahresvariable Vergütung','Variable Vergütung jährlich','Jahresbonus','Letni bonusi','Letni variabilni del plače'],
+  base_annual: ['Jahresgrundvergütung','Annual base pay','Letno osnovno plačilo','Jahresgrundbezug','Letna osnovna bruto plača','Jahresgrundgehalt','Grundgehalt jährlich','Basic annual salary','Annual Base Salary','Letna osnovna plača','Letna osnovna bruto plača zaposlenega'],
+  bonuses_annual: ['Jährliche variable Vergütung','Annual variable pay','Letno variabilno plačilo','Jahresvariable Vergütung','Variable Vergütung jährlich','Jahresbonus','Annual Bonus','Annual Variable Compensation','Letni bonusi','Letni variabilni del plače'],
   paid_hours_annual: ['Bezahlte Jahresstunden','Annual paid hours','Letne plačane ure','Jahresarbeitsstunden','Bezahlte Stunden jährlich','Letne ure','Letno število plačanih ur'],
-  hours_per_week: ['Wochenstunden','Weekly hours','Tedenske ure','Wochenarbeitszeit','Wöchentliche Arbeitszeit','Weekly working hours','Tedenski delovni čas','Delovni čas na teden','Wochenarbeitsstunden'],
+  hours_per_week: ['Wochenstunden','Weekly hours','Tedenske ure','Wochenarbeitszeit','Wöchentliche Arbeitszeit','Weekly working hours','Standard Weekly Hours','Stunden pro Woche','Tedenski delovni čas','Delovni čas na teden','Wochenarbeitsstunden'],
 };
 const key = value => value.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/[^a-z0-9]/g,'');
 export const foldKey = key;
@@ -88,6 +88,11 @@ export function suggestMapping(headers) {
 const genders = {m:'M',male:'M',mannlich:'M',moski:'M',f:'F',w:'F',female:'F',weiblich:'F',z:'F',zenska:'F',o:'O',other:'O',divers:'O',drugo:'O'};
 export const genderCode = value => genders[key(String(value ?? '').trim())];
 
+export function validAnnualMoney(value, separator) {
+  const pattern = separator === ',' ? /^\d+(,\d{1,2})?$/ : /^\d+(\.\d{1,2})?$/;
+  return typeof value === 'string' && pattern.test(value);
+}
+
 export function mapImportRecord(record, mapping, decimalSeparator = '.') {
   if (!['.',','].includes(decimalSeparator)) throw new Error('INVALID_DECIMAL_SEPARATOR');
   const mapped = Object.fromEntries(importFields.map(field => [field,record[mapping ? mapping[field] : field]]));
@@ -96,8 +101,11 @@ export function mapImportRecord(record, mapping, decimalSeparator = '.') {
     const value = mapped[field];
     if (value === undefined && field === 'bonuses_annual') continue;
     // Grouping separators, exponents and currency suffixes require correction.
+    const money = field === 'base_annual' || field === 'bonuses_annual';
     const pattern = decimalSeparator === ',' ? /^\d+(,\d+)?$/ : /^\d+(\.\d+)?$/;
-    if (typeof value !== 'string' || !pattern.test(value)) throw new Error(`INVALID_${field.toUpperCase()}`);
+    if (money ? !validAnnualMoney(value, decimalSeparator) : typeof value !== 'string' || !pattern.test(value)) {
+      throw new Error(`INVALID_${field.toUpperCase()}`);
+    }
     mapped[field] = value.replace(',','.');
   }
   return mapped;
@@ -107,8 +115,8 @@ const contextAliases = {
   country:['country','country_code','reporting_country','Land','Ländercode','Država','Država poročanja'],
   currency:['currency','currency_code','Währung','Valuta'],
   year:['reporting_year','payroll_year','Berichtsjahr','Abrechnungsjahr','Leto poročanja','Leto obračuna'],
-  period:['period','payroll_period','Abrechnungsperiode','Obračunsko obdobje'],
-  pay_code:['pay_code','Lohnart','Wage type','Vrsta obračuna','Šifra obračuna'],
+  period:['period','payroll_period','Pay Period','Abrechnungsmonat','Bezugsmonat','Abrechnungsperiode','Obračunsko obdobje'],
+  pay_code:['pay_code','Lohnart','Lohnartennummer','Wage type','Earning Code','Pay Component ID','Vrsta obračuna','Šifra obračuna'],
 };
 const countries = {de:'DE',deu:'DE',germany:'DE',deutschland:'DE',nemcija:'DE',at:'AT',aut:'AT',austria:'AT',osterreich:'AT',avstrija:'AT',si:'SI',svn:'SI',slovenia:'SI',slovenija:'SI',slowenien:'SI'};
 const numericFields = ['base_annual','bonuses_annual','paid_hours_annual','hours_per_week'];
