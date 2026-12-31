@@ -157,11 +157,12 @@ export function financeRoutes(app,{store,demo,accountKey,control,secure,getBilli
       return next();
     }
     if(!released)return res.status(503).json({error:'FINANCE_RELEASE_NOT_ENABLED'});
+    if(req.path==='/quote'&&req.method==='POST')return next();
     if(req.path==='/checkout'&&req.method==='POST')return financeCheckout(req,res,store.pool,await getBilling(req),stripeFetch);
     const row=manualTerm((await store.pool.query('SELECT * FROM finance_subscriptions WHERE company_id=$1',[req.session.company.id])).rows[0]);
     if(row?.status!=='active'&&invoiceAccess(row).paymentStatus!=='PENDING_PAYMENT'){
       if(req.financeMember)return res.status(403).json({error:'FINANCE_ACCESS_DENIED'});
-      if(req.method==='GET'&&req.path==='/')return res.json({state:financeInitial(req.session.company),demo:false,needsSubscription:true,existingContract:!!row?.subscription_id&&!["expired","canceled"].includes(row.status)&&row.subscription_id.startsWith("sub_"),pendingChoice:row?.status==='pending'?{plan:row.plan,cycle:row.interval,seats:row.seats}:null,subscriptionStatus:invoiceAccess(row).paymentStatus||row?.status});
+      if(req.method==='GET'&&req.path==='/')return res.json({state:financeInitial(req.session.company),demo:false,needsSubscription:true,plans:financePlans,invoiceAvailable:process.env.PAY_INVOICES==='enabled',existingContract:!!row?.subscription_id&&!["expired","canceled"].includes(row.status)&&row.subscription_id.startsWith("sub_"),pendingChoice:row?.status==='pending'?{plan:row.plan,cycle:row.interval,seats:row.seats}:null,subscriptionStatus:invoiceAccess(row).paymentStatus||row?.status});
       return res.status(402).json({error:'FINANCE_SUBSCRIPTION_REQUIRED'});
     }
     req.financeSubscription={...financeQuote(row.plan,row.seats,row.interval),status:'active',...(row.accessUntil?{manualUntil:row.accessUntil}:{}),...invoiceAccess(row)};

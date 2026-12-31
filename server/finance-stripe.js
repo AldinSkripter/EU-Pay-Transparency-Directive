@@ -4,7 +4,7 @@ import {details,digest} from './pay-commercial.js';
 import {financeQuote,financePlans} from '../shared/finance-plans.js';
 import {randomUUID} from 'node:crypto';
 const auth=b=>({Authorization:'Bearer '+b.secretKey});
-export function checkoutBody(q,id,origin){
+export function checkoutBody(q,id,origin,mobile=false){
  const plan=financePlans.find(p=>p.id===q.plan);
  return new URLSearchParams({
   mode:'subscription','payment_method_types[0]':'card','payment_method_types[1]':'sepa_debit',client_reference_id:id,'metadata[module]':'finance','subscription_data[metadata][module]':'finance',
@@ -13,7 +13,7 @@ export function checkoutBody(q,id,origin){
   'line_items[0][price_data][recurring][interval]':q.interval==='annual'?'year':'month',
   'line_items[0][price_data][unit_amount]':String(q.chargeCents),'line_items[0][quantity]':'1',
   'automatic_tax[enabled]':'false',billing_address_collection:'required','tax_id_collection[enabled]':'true',
-  success_url:origin+'/finance?page=subscription&payment=success',cancel_url:origin+'/finance?page=subscription'
+  success_url:mobile?origin+'/oauth/payment-return':origin+'/finance?page=subscription&payment=success',cancel_url:mobile?origin+'/oauth/payment-return':origin+'/finance?page=subscription'
  });
 }
 export async function financeCheckout(req,res,pool,b,send){
@@ -63,7 +63,7 @@ export async function financeCheckout(req,res,pool,b,send){
     await req.onInvoiceFinalized?.(bill,sub.id);
     return res.status(201).json({url:'/finance?page=subscription',paymentStatus:'PENDING_PAYMENT'});
   }
-  const response=await send('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{...auth(b),'Idempotency-Key':randomUUID()},body:attachBuyer(checkoutBody(q,id,b.origin),req.stripeBuyer),signal:AbortSignal.timeout(15000)});
+  const response=await send('https://api.stripe.com/v1/checkout/sessions',{method:'POST',headers:{...auth(b),'Idempotency-Key':randomUUID()},body:attachBuyer(checkoutBody(q,id,b.origin,!!req.mobileSession),req.stripeBuyer),signal:AbortSignal.timeout(15000)});
   const session=await response.json();
   if(!response.ok||!session.id||!session.url||!session.livemode)throw Error('FINANCE_CHECKOUT_FAILED');
   await client.query(`INSERT INTO finance_subscriptions(company_id,checkout_id,plan,seats,interval,status)

@@ -30,7 +30,8 @@ export function mobileDevices(store) {
     const id = pool
       ? (await pool.query('SELECT device FROM mobile_devices WHERE access_hash=$1 AND access_until>now()',[hash])).rows[0]?.device
       : [...devices].find(([,d]) => d.access === hash && d.until > new Date())?.[0];
-    return id && store.session(id);
+    const session = id && await store.session(id);
+    return session && {...session,deviceId:id};
   }
   async function rotate(token, revoke = false) {
     const hash = hashToken(token), t = tokens();

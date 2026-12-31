@@ -50,7 +50,10 @@ for (const pg of [false,true]) test('Flutter PKCE, web parity, device rotation a
   assert.equal((await call(me,{headers:{cookie,...headers}})).status,401);
   assert.equal((await call('/api/me',{headers})).status,401);
   assert.equal((await call('/api/v1/admin',{headers})).status,404);
-  assert.equal((await post('/api/v1/billing/checkout',{},headers)).status,404);
+  assert.equal((await post('/api/v1/billing/checkout',{},headers)).status,400);
+  assert.equal((await post('/api/v1/billing/checkout',{},{})).status,401);
+  assert.equal((await call('/api/v1/auth/security',{headers})).status,200);
+  assert.equal((await post('/api/v1/auth/mfa/setup',{password:'incorrect'},headers)).status,401);
   for(const path of ['/me','/billing','/finance','/finance-spaces','/pay-office/spaces']){
     const a=await call('/api'+path,{headers:{cookie}}),b=await call('/api/v1'+path,{headers});
     assert.equal(b.status,a.status,path);
@@ -103,6 +106,9 @@ for (const pg of [false,true]) test('Flutter PKCE, web parity, device rotation a
   assert.deepEqual(races.map(r=>r.status).sort(),[200,400]);
   assert.equal(await status(await races.find(r=>r.ok).json()),401);
   const final=await (await token(await exchange())).json();
+  assert.equal((await post('/api/v1/auth/password',{password,newPassword:randomUUID()},bearer(final))).status,200);
+  assert.equal(await status(final),200);
+  assert.equal((await call('/api/me',{headers:{cookie}})).status,401);
   await store.deleteUserSessions(id);
   assert.equal(await status(final),401);
   assert.equal((await refresh(final)).status,400);

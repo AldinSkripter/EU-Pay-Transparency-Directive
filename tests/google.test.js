@@ -21,7 +21,7 @@ async function fixture(t,claims={},wrongKey=false){
     const token=await new SignJWT({nonce:currentFlow.nonce,email:'person@example.com',email_verified:true,...claims}).setProtectedHeader({alg:'RS256',kid:'test-key'}).setIssuer(claims.iss||'https://accounts.google.com').setSubject(claims.sub||'google-person-123').setAudience(claims.aud||clientId).setIssuedAt().setExpirationTime(claims.exp||'5m').sign(wrongKey?other.privateKey:keys.privateKey);
     return new Response(JSON.stringify({id_token:token}),{status:200});
   };
-  const server=createApp({store,control,demo:true,secret:'b'.repeat(64),googleFetch}).listen(0,'127.0.0.1');await once(server,'listening');
+  const server=createApp({store,control,mobile:true,demo:true,secret:'b'.repeat(64),googleFetch}).listen(0,'127.0.0.1');await once(server,'listening');
   t.after(()=>{server.closeAllConnections();server.close();});
   const origin=`http://127.0.0.1:${server.address().port}`;
   await control.mutate(s=>{s.google={enabled:true,clientId,clientSecret:'test-secret',redirectUris:[`${origin}/api/auth/google/callback`],revision:1};});
@@ -86,4 +86,24 @@ test('only password-confirmed owners can configure Google, secrets masked and re
 });
 test('redirect allowlist rejects deceptive domains, unsafe paths and local production callbacks',()=>{
   for(const uri of ['https://equitensa.de.evil.example/api/auth/google/callback','https://equitensa.si/other','https://equitensa.at/api/auth/google/callback?next=https://evil.example','http://equitensa.de/api/auth/google/callback','https://user@equitensa.de/api/auth/google/callback','http://localhost:3000/api/auth/google/callback'])assert.throws(()=>googleDraft({enabled:false,clientId:'',redirectUris:[uri]},defaultGoogle(),false));
+});
+
+test('native Google checks ID tokens, contract consent and session before device authorisation',async t=>{
+  const {request}=await fixture(t);
+  const path='/auth/google/device';
+  assert.deepEqual(await (await request(path)).json(),{clientId});
+  const sign=(aud,verified=true)=>new SignJWT({email:'native@example.com',email_verified:verified})
+    .setProtectedHeader({alg:'RS256',kid:'test-key'}).setIssuer('https://accounts.google.com')
+    .setSubject('native-subject').setAudience(aud).setIssuedAt().setExpirationTime('5m').sign(keys.privateKey);
+  for(const idToken of ['invalid',await sign('other'),await sign(clientId,false)])
+    assert.equal((await request(path,{idToken})).status,401);
+  const idToken=await sign(clientId);
+  assert.equal((await request(path,{idToken})).status,409);
+  const signup={idToken,signup:true,companyName:'Native GmbH',country:'DE'};
+  assert.equal((await request(path,signup)).status,409);
+  const r=await request(path,{...signup,...acceptance('DE',true)});
+  assert.equal(r.status,200,await r.clone().text());
+  const cookie=r.headers.get('set-cookie').split(';')[0];
+  assert.equal((await (await request('/me',undefined,cookie)).json()).user.email,'native@example.com');
+  assert.equal((await request(path,{idToken})).status,200);
 });

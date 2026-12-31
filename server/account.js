@@ -74,13 +74,13 @@ export function createAccountService({ store, mailer, accountKey, emailPlatform 
       await store.deleteUserSessions(userId);
       const user = await store.findUserById(userId);
       await store.audit(user.company_id, 'password_reset', { user_id: userId });
-      await sendEvent(user,'passwordChanged',req.get('origin'));
+      await sendEvent(user,'passwordChanged',req.mobileSession?'https://equitensa.de':req.get('origin'));
       res.json({ ok: true });
     });
   }
 
   function sessionRoutes(app, authLimit) {
-    const keep = req => hashToken(sessionToken(req));
+    const keep = req => req.mobileSession?.deviceId ?? hashToken(sessionToken(req));
     const reauth = async (req, user) => !user.password_hash || (typeof req.body.password === 'string' && req.body.password.length <= 128 && await verifyPassword(req.body.password, user.password_hash));
     app.post('/api/auth/resend-verification', authLimit, async (req, res) => {
       const user = await store.findUserById(req.session.user.id);
@@ -94,7 +94,7 @@ export function createAccountService({ store, mailer, accountKey, emailPlatform 
       await store.updateUser(user.id, { password_hash: await hashPassword(req.body.newPassword) });
       await store.deleteUserSessions(user.id, keep(req));
       await store.audit(user.company_id, 'password_changed', { user_id: user.id });
-      await sendEvent(user,'passwordChanged',req.get('origin'));
+      await sendEvent(user,'passwordChanged',req.mobileSession?'https://equitensa.de':req.get('origin'));
       res.json({ ok: true });
     });
     app.get('/api/auth/security', async (req, res) => {

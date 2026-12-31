@@ -20,6 +20,10 @@ const noStore = (req,res,next) => { res.set('Cache-Control','no-store'); next();
 export function mobileApi(app,store) {
   const devices = mobileDevices(store);
   app.use('/oauth',noStore,rateLimit({windowMs:60000,limit:40}));
+  app.get('/oauth/payment-return',(req,res)=>{
+    res.set('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
+    res.type('html').send('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Equitensa</title><h1>Equitensa</h1><p>Schließen Sie dieses Fenster. Die App prüft den Zahlungsstatus.</p><p>Close this window. The app will check your payment status.</p>');
+  });
   app.get('/oauth/authorize',(req,res) => {
     if (!valid(req.query)) return res.status(400).json({error:'invalid_request'});
     res.set('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");

@@ -50,7 +50,8 @@ export function billingRoutes(app, {store,demo,billing,getBilling=async()=>({...
     await store.saveCompanyDocument(order.company_id,contractKey(order.id),contract);
     await store.audit(order.company_id,'subscription_contract_accepted',{order_id:order.id,...contract});
     if (sandbox) return res.status(201).json({order, mode:'sandbox'});
-    const body=new URLSearchParams({mode:'subscription','payment_method_types[0]':'card','payment_method_types[1]':'sepa_debit','line_items[0][price]':billing.prices[`${plan.id}_${interval}`],'line_items[0][quantity]':'1',client_reference_id:order.id,customer_email:req.session.user.email,success_url:`${billing.origin}/?checkout=success`,cancel_url:`${billing.origin}/?checkout=cancelled`,'automatic_tax[enabled]':'false','billing_address_collection':'required','tax_id_collection[enabled]':'true'});
+    const back=req.mobileSession?billing.origin+'/oauth/payment-return':null;
+    const body=new URLSearchParams({mode:'subscription','payment_method_types[0]':'card','payment_method_types[1]':'sepa_debit','line_items[0][price]':billing.prices[`${plan.id}_${interval}`],'line_items[0][quantity]':'1',client_reference_id:order.id,customer_email:req.session.user.email,success_url:back||`${billing.origin}/?checkout=success`,cancel_url:back||`${billing.origin}/?checkout=cancelled`,'automatic_tax[enabled]':'false','billing_address_collection':'required','tax_id_collection[enabled]':'true'});
     attachBuyer(body,req.stripeBuyer);
     body.set('subscription_data[metadata][contract_version]',contractVersion);
     body.set('subscription_data[metadata][minimum_months]','12');
@@ -89,7 +90,7 @@ export function billingRoutes(app, {store,demo,billing,getBilling=async()=>({...
       const configured=await stripeFetch('https://api.stripe.com/v1/billing_portal/configurations',{method:'POST',headers:{Authorization:`Bearer ${billing.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({'features[invoice_history][enabled]':'true','features[payment_method_update][enabled]':'true','features[subscription_cancel][enabled]':'false','features[subscription_update][enabled]':'false'}),signal:AbortSignal.timeout(15000)});
       const config=await configured.json();if(!configured.ok||!config.id)return res.status(502).json({error:'BILLING_UNAVAILABLE'});configuration=config.id;
     }
-    const response=await stripeFetch('https://api.stripe.com/v1/billing_portal/sessions',{method:'POST',headers:{Authorization:`Bearer ${billing.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({customer:subscription.customer,return_url:billing.origin,...(configuration?{configuration}:{})}),signal:AbortSignal.timeout(15000)});
+    const response=await stripeFetch('https://api.stripe.com/v1/billing_portal/sessions',{method:'POST',headers:{Authorization:`Bearer ${billing.secretKey}`,'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({customer:subscription.customer,return_url:req.mobileSession?billing.origin+'/oauth/payment-return':billing.origin,...(configuration?{configuration}:{})}),signal:AbortSignal.timeout(15000)});
     const portal=await response.json();
     if (!response.ok) return res.status(502).json({error:'BILLING_UNAVAILABLE'});
     res.json({url:portal.url});

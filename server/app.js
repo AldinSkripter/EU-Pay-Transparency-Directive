@@ -155,7 +155,7 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
   const authLimit = rateLimit({ windowMs: 15 * 60_000, limit: 20, standardHeaders: 'draft-8', legacyHeaders: false });
   const emailPlatform=createEmailPlatform({control,fallback:mailer,demo,transportFactory:emailTransportFactory});
   const account = createAccountService({ store, mailer, accountKey, emailPlatform });
-  googleRoutes(app,{demo,store,control,secure,authLimit,googleFetch,onNewAccount:(user,origin)=>account.sendEvent(user,'welcome',origin)});
+  googleRoutes(app,{mobile,consumeMfa:account.consumeMfa,demo,store,control,secure,authLimit,googleFetch,onNewAccount:(user,origin)=>account.sendEvent(user,'welcome',origin)});
   inviteRoutes(app,{control,store,authLimit,demo});
   account.publicRoutes(app, authLimit);
   app.get('/api/contracts/:country',async(req,res)=>res.set('Cache-Control','no-store').json(req.params.country==='DE'?contractSet(await control.read(),'DE',demo)||{}:{}));
