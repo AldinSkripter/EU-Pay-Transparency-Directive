@@ -100,7 +100,7 @@ test('requests: clarification requests and the labour inspectorate as a source (
 test('Art. 4(4): agreement of the comparison criteria with workers\' representatives is recorded and shown in the internal report', async t => {
   const { call } = await boot(t, 'DE');
   const snapshot = (await (await call('/analysis?year=2026')).json()).snapshot;
-  const base = { snapshotId: snapshot.id, profile: { legalName: 'Firma', headcount: 12, payrollComplete: true }, classification: {}, reviews: {}, approval: {}, reportingDate: '' };
+  const base = { snapshotId: snapshot.id, profile: { headcount: 12, payrollComplete: true }, classification: {}, reviews: {}, approval: {}, reportingDate: '' };
   const saved = await (await call('/workflow', { year: 2026, workflow: { ...base, criteriaAgreement: { status: 'agreed', note: 'Betriebsvereinbarung vom 1.3.' } } })).json();
   assert.deepEqual(saved.workflow.criteriaAgreement, { status: 'agreed', note: 'Betriebsvereinbarung vom 1.3.' });
   const internal = await (await call('/reports/txt?year=2026&audience=internal')).text();
@@ -122,7 +122,7 @@ test('evidence register (Art. 18(2)): reflects only what was recorded, in the co
 
   const snapshot = (await (await call('/analysis?year=2026')).json()).snapshot;
   const criteria = { skills: 'a', effort: 'b', responsibility: 'c', conditions: 'd' };
-  await call('/workflow', { year: 2026, workflow: { snapshotId: snapshot.id, profile: { legalName: 'Firma', headcount: 12, payrollComplete: true }, jobEvaluation:documentedEvaluation(['Team']), classification: { Team: criteria }, criteriaAgreement: { status: 'agreed', note: '' }, reviews: { Team: { explanation: 'Dienstalter', justified: true } }, approval: { manager: 'Dr. Muster', representatives: 'Betriebsrat 12.5.', confirmed: true, consulted: true }, reportingDate: '2027-05-30' } });
+  await call('/workflow', { year: 2026, workflow: { snapshotId: snapshot.id, profile: { headcount: 12, payrollComplete: true }, jobEvaluation:documentedEvaluation(['Team']), classification: { Team: criteria }, criteriaAgreement: { status: 'agreed', note: '' }, reviews: { Team: { explanation: 'Dienstalter', justified: true } }, approval: { manager: 'Dr. Muster', representatives: 'Betriebsrat 12.5.', confirmed: true, consulted: true }, reportingDate: '2027-05-30' } });
   await call('/pay-criteria', { ranges: { Team: { min: 40000, max: 50000, agreement: '' } }, progression: 'jährlich' });
   await call('/rights-notice', { year: 2026, contact: 'hr@firma.test', sentOn: today });
   const request = (await (await call('/requests', { receivedOn: today, channel: 'worker', requesterLabel: 'A.B.' })).json()).request;
