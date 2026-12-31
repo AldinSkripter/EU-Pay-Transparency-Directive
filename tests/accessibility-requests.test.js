@@ -122,7 +122,27 @@ test('evidence register (Art. 18(2)): reflects only what was recorded, in the co
 
   const snapshot = (await (await call('/analysis?year=2026')).json()).snapshot;
   const criteria = { skills: 'a', effort: 'b', responsibility: 'c', conditions: 'd' };
-  await call('/workflow', { year: 2026, workflow: { snapshotId: snapshot.id, profile: { headcount: 12, payrollComplete: true }, jobEvaluation:documentedEvaluation(['Team']), classification: { Team: criteria }, criteriaAgreement: { status: 'agreed', note: '' }, reviews: { Team: { explanation: 'Dienstalter', justified: true } }, approval: { manager: 'Dr. Muster', representatives: 'Betriebsrat 12.5.', confirmed: true, consulted: true }, reportingDate: '2027-05-30' } });
+  const workflow = {
+    snapshotId: snapshot.id,
+    profile: {
+      headcount: 12,
+      payrollComplete: true,
+      payrollReference: 'Synthetic 2026 payroll summary',
+      payrollEmployees: '12',
+      payrollBase: '582030',
+      payrollVariable: '12000',
+      payrollHours: '24000',
+    },
+    jobEvaluation: documentedEvaluation(['Team']),
+    classification: { Team: criteria },
+    criteriaAgreement: { status: 'agreed', note: '' },
+    reviews: { Team: { explanation: 'Dienstalter', justified: true } },
+    approval: { manager: 'Dr. Muster', representatives: 'Betriebsrat 12.5.', confirmed: true, consulted: true },
+    reportingDate: '2027-05-30',
+  };
+  const saved = await call('/workflow', { year: 2026, workflow });
+  assert.equal(saved.status, 200);
+  assert.equal((await saved.json()).readiness.ready, true);
   await call('/pay-criteria', { ranges: { Team: { min: 40000, max: 50000, agreement: '' } }, progression: 'jährlich' });
   await call('/rights-notice', { year: 2026, contact: 'hr@firma.test', sentOn: today });
   const request = (await (await call('/requests', { receivedOn: today, channel: 'worker', requesterLabel: 'A.B.' })).json()).request;
