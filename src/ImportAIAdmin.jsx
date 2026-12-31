@@ -22,8 +22,10 @@ export default function ImportAIAdmin({ lang, data }) {
 
   const edit = (patch) => {
     set({ ...settings, ...patch });
+    show([]);
     message('');
   };
+  const price = settings.pricing?.[settings.model];
   async function run(action) {
     wait(true);
     message('');
@@ -96,6 +98,7 @@ export default function ImportAIAdmin({ lang, data }) {
                 placeholder={settings.mask || 'sk-proj-…'}
                 onChange={(e) => {
                   secret(e.target.value.trim());
+                  show([]);
                   message('');
                 }}
               />
@@ -103,9 +106,15 @@ export default function ImportAIAdmin({ lang, data }) {
                 {t('Modell', 'Model')}
                 <select value={settings.model} onChange={(e) => edit({ model: e.target.value })}>
                   {settings.models.map((m) => (
-                    <option key={m}>{m}</option>
+                    <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
+                {price && (
+                  <small>
+                    {t('USD je 1 Mio. Token', 'USD per 1M tokens')} · {t('Eingabe', 'Input')} {price.input}
+                    {' · '}{t('Ausgabe', 'Output')} {price.output}
+                  </small>
+                )}
               </label>
               <Field
                 label="1 USD → EUR (optional)"

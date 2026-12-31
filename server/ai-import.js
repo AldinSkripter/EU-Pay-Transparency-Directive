@@ -9,6 +9,7 @@ import { importFields } from './importer.js';
 // Standard text rates in USD per million tokens, including cache reads and writes.
 const rates = new Map([
   ['gpt-6.3-astra', [8, 40, 0.4, 10]],
+  ['gpt-6.2-sol', [2, 10, 0.1, 2.5]],
   ['gpt-4.1-mini', [0.4, 1.6, 0.1, 0.4]],
 ]);
 const defaults = { model: 'gpt-6.3-astra', enabled: false, eurRate: null };
@@ -17,6 +18,7 @@ const expose = ({ model, enabled, key, eurRate }) => ({
   enabled,
   eurRate,
   models: [...rates.keys()],
+  pricing: Object.fromEntries([...rates].map(([id, [input, output]]) => [id, { input, output }])),
   mask: key ? 'sk-••••••••' + key.slice(-4) : '',
 });
 const targets = {

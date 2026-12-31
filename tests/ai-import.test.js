@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { createApp, acceptance } from './contract-fixture.js';
 import { MemoryStore } from '../server/store.js';
 import { MemoryControlStore, PostgresControlStore } from '../server/control-store.js';
-import { createImportAI } from '../server/ai-import.js';
+import { createImportAI, estimate } from '../server/ai-import.js';
 import { addOwner } from '../server/owner-auth.js';
 import { verifyAll } from './helpers.js';
 import { readFile } from 'node:fs/promises';
@@ -116,6 +116,32 @@ test('owner only, consent, masked configuration, zero payroll values, rejection 
   assert.equal((await request('admin/ai', owner, { action: 'off', currentPassword: password })).status, 200);
   assert.equal((await ask()).status, 422);
   assert.equal(calls.length, 9);
+  const sol = { ...cfg, model: 'gpt-6.2-sol', key: '', currentPassword: password };
+  const options = await (await request('admin/ai', owner)).json();
+  assert.ok(options.models.includes(sol.model));
+  assert.deepEqual(options.pricing[sol.model], { input: 2, output: 10 });
+  assert.equal((await request('admin/ai', owner, { ...sol, action: 'save' })).status, 502);
+  assert.equal(control.state.importAI.model, cfg.model);
+  assert.equal(control.state.importAI.enabled, false);
+  fail = false;
+  assert.equal((await request('admin/ai', owner, { ...sol, action: 'test' })).status, 200);
+  assert.equal(control.state.importAI.model, cfg.model);
+  assert.equal((await request('admin/ai', owner, { ...sol, action: 'save' })).status, 200);
+  assert.equal((await ask()).status, 200);
+  assert.equal(calls.at(-1).model, sol.model);
+  const audit = await (await request('admin/ai?tenant=Invisible&model=gpt-6.2-sol', owner)).json();
+  assert.equal(audit.rows.length, 1);
+  assert.equal(audit.rows[0].usd, 0.0003);
+  assert.equal(audit.rows[0].eur, 0.0003 * sol.eurRate);
+});
+
+test('Sol prices standard input, cache reads, writes and output separately', () => {
+  const usage = {
+    input_tokens: 3000,
+    output_tokens: 1000,
+    input_tokens_details: { cached_tokens: 1000, cache_write_tokens: 1000 },
+  };
+  assert.equal(estimate('gpt-6.2-sol', usage), 0.0146);
 });
 
 test('encrypted SQL storage and codebook isolation, numeric codes stay local', async (t) => {
