@@ -13,6 +13,8 @@ export const mobileRoutes = [
   "POST /import",
   "POST /import/quality",
   "POST /import/assist",
+  "POST /import/map-ai",
+  "POST /payroll/map-ai",
   "POST /import/preview",
   "GET /reports/:format",
   "GET /finance",

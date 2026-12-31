@@ -11,6 +11,7 @@ export default function ImportReconciliation({ totals, L }) {
     [L('Variable Vergütung','Variabilno plačilo','Variable pay'),
       totals.variablePayMapped ? euro.format(totals.variablePayCents / 100) : L('Keine Spalte zugeordnet','Stolpec ni povezan','No column mapped')],
     [L('Bezahlte Stunden','Plačane ure','Paid hours'), number.format(totals.paidHours)],
+    [L('Brutto je bezahlter Stunde (gesamt)','Bruto na uro','Gross per paid hour (overall)'), totals.paidHours>0&&totals.variablePayMapped?euro.format((totals.basePayCents+totals.variablePayCents)/100/totals.paidHours):'—'],
   ];
   return <section className="import-reconciliation">
     <h3>{L('Summen vor dem Import','Vsote pred uvozom','Totals before import')}</h3>

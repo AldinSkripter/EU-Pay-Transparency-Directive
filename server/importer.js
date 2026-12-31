@@ -29,7 +29,7 @@ export function parseDelimited(text) {
       const headers = table[0];
       if (!headers || headers.length < 2 || headers.some(h => !h || h.length > 255) || new Set(headers).size !== headers.length || headers.some(h => ['__proto__','constructor','prototype'].includes(h))) continue;
       if (table.length < 2 || table.length > 10001) continue;
-      candidates.push({delimiter,headers,rows:table.slice(1).map(values => Object.fromEntries(headers.map((h,i)=>[h,values[i]])))});
+      candidates.push({delimiter,headers,rows:table.slice(1).filter(values=>values.some(v=>v.trim())).map(values => Object.fromEntries(headers.map((h,i)=>[h,values[i]])))});
     } catch { /* Try the next separator; never relax column counts. */ }
   }
   if (candidates.length !== 1) throw new Error('INVALID_CSV');

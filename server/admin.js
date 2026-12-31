@@ -13,7 +13,7 @@ import { plans } from './billing.js';
 import { googleAdminRoutes } from './google-config.js';
 import { emailAdminRoutes } from './email-platform.js';
 
-export function adminRoutes(app,{ledger,control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa=secure}) {
+export function adminRoutes(app,{importAI,ledger,control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa=secure}) {
   const router=express.Router();
   const loginLimit=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:'draft-8',legacyHeaders:false});
   const checkedOwner=async(req,res,next)=>{
@@ -70,6 +70,7 @@ export function adminRoutes(app,{ledger,control,store,billing,demo,secure,stripe
   // By default a production owner must enroll MFA before accessing platform data or changing payments.
   // ADMIN_REQUIRE_MFA=false makes it optional; enrolled owners are still challenged at login.
   router.use((req,res,next)=>requireMfa&&!req.owner.mfaSecret?res.status(403).json({error:'OWNER_MFA_REQUIRED'}):next());
+  importAI.admin(router,editable,demo);
   googleAdminRoutes(router,{control,demo,editable});
   if(emailPlatform)emailAdminRoutes(router,{platform:emailPlatform,control,editable,demo});
   if(emailPlatform)deskAdmin(router,{store,control,editable,emailPlatform,demo});

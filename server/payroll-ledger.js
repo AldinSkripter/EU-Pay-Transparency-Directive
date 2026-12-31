@@ -1,3 +1,4 @@
+import {groupedAmount} from './pay-clean.js';
 import {createHmac,createHash} from 'node:crypto';
 import {normalizeEmployee} from './pay.js';
 
@@ -21,7 +22,7 @@ const pseudonym=(secret,company,id)=>createHmac('sha256',secret).update(`${compa
 const txKey=(secret,company,source,id)=>pseudonym(secret,company,`tx:${source}:${identifier(id)}`);
 function decimal(value,separator,field,signed=false) {
   if(!['.',','].includes(separator))throw new Error('INVALID_DECIMAL_SEPARATOR');
-  const text=String(value??'').trim(),pattern=separator===','?(signed?/^-?\d+(,\d{1,2})?$/:/^\d+(,\d{1,2})?$/):(signed?/^-?\d+(\.\d{1,2})?$/:/^\d+(\.\d{1,2})?$/);
+  const text=groupedAmount(String(value??'').trim(),separator),pattern=separator===','?(signed?/^-?\d+(,\d{1,2})?$/:/^\d+(,\d{1,2})?$/):(signed?/^-?\d+(\.\d{1,2})?$/:/^\d+(\.\d{1,2})?$/);
   if(!pattern.test(text))throw new Error(`INVALID_${field}`);
   const result=Math.round(Number(text.replace(',','.'))*100);
   if(!Number.isSafeInteger(result)||Math.abs(result)>1e11)throw new Error(`INVALID_${field}`);

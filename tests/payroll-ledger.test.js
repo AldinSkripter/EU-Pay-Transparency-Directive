@@ -97,7 +97,11 @@ test('periods, currency, decimals and gender fail closed',()=>{
   bad(['T1','E1','2025-12','1000','100','EUR','',''],'INVALID_PAYROLL_PERIOD');
   bad(['T1','E1','2026-13','1000','100','EUR','',''],'INVALID_PAYROLL_PERIOD');
   bad(['T1','E1','2026-01','1000','100','USD','',''],'IMPORT_CURRENCY_UNSUPPORTED');
-  bad(['T1','E1','2026-01','1000','1,000.00','EUR','',''],'INVALID_AMOUNT');
+  for(const amount of ['1,000.00','1.000,00']){
+    const result=addPayrollRecords(emptyLedger(),parsed(txHeaders,[['T1','E1','2026-01','1000',amount,'EUR','','']]),options('transactions'));
+    assert.equal(Object.values(result.document.transactions)[0].amount_cents,100000);
+  }
+  bad(['T1','E1','2026-01','1000','1,00.00','EUR','',''],'INVALID_AMOUNT');
   bad(['T1','E1','2026-01','1000','100.123','EUR','',''],'INVALID_AMOUNT');
   assert.equal(addPayrollRecords(emptyLedger(),parsed(hrHeaders,[['E1','???','Engineer','L3','40','1','12']]),options('hr')).errors[0].error,'INVALID_GENDER');
   assert.equal(addPayrollRecords(emptyLedger(),parsed(hrHeaders,[['E1','F','Engineer','L3','40','7','3']]),options('hr')).errors[0].error,'INVALID_EMPLOYMENT_MONTHS');

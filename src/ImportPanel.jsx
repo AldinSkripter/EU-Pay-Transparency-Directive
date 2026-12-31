@@ -1,3 +1,4 @@
+import ImportAISuggestions from './ImportAISuggestions';
 import {FileLayouts} from './HrConnectors';
 import {payImportLimits} from '../shared/pay-import-limits.js';
 import {uploadPayFile} from './pay-upload';
@@ -67,6 +68,11 @@ export default function ImportPanel({L,year,perform,busy,onImported,snapshot,bat
       {preview.contextErrors?.map((issue,i)=><Notice tone="error" key={i}>{L('Zeile','Vrstica')} {issue.row} · {issue.column}: {errorText({message:issue.error},L)}</Notice>)}
       <label className="field"><span>{L('Dezimaltrennzeichen für alle Zahlen','Decimalno ločilo za vsa števila')}</span><select disabled={busy} value={decimalSeparator} onChange={e=>{setDecimalSeparator(e.target.value);setConfirmed(false);}}><option value=".">{L('Punkt: 60000.50','Pika: 60000.50')}</option><option value=",">{L('Komma: 60000,50','Vejica: 60000,50')}</option></select></label>
       <div className="mapping-grid">{fields.map(([field,label])=><label className="field" key={field}><span>{label}{required.includes(field)?' *':''}</span><select disabled={busy} value={mapping[field]||''} onChange={e=>{setMapping(m=>({...m,[field]:e.target.value}));setConfirmed(false);}}><option value="">{L('Spalte auswählen','Izberite stolpec')}</option>{preview.headers.map(h=><option key={h}>{h}</option>)}</select></label>)}</div>
+      {preview.aiMapping&&<ImportAISuggestions L={L} path="/import/map-ai" body={payload()} busy={busy} label={fieldLabel} apply={({target_field,label})=>{
+        if(mapping[target_field]||Object.values(mapping).includes(label))return;
+        setMapping({...mapping,[target_field]:label});setConfirmed(false);setFixes({});setAcknowledged(false);
+      }}/>}
+      {quality?.applied?.verifiedFooter&&<Notice>{L('Summenzeile abgeglichen und entfernt.','','Verified total row removed.')}</Notice>}
       <ImportAssistant L={L} quality={quality} pending={qualityPending} error={qualityError} fixes={fixes} setFixes={f=>{setFixes(f);setConfirmed(false);}} mapping={mapping} setMapping={m=>{setMapping(m);setConfirmed(false);}} decimalSeparator={decimalSeparator} setDecimalSeparator={v=>{setDecimalSeparator(v);setConfirmed(false);}} fieldLabel={fieldLabel} assistantAvailable={assistantAvailable} busy={busy} runAssistant={()=>api('/import/assist',{...payload(),mapping,decimalSeparator,fixes:serializeFixes(fixes),consent:true,language:L('de','sl')})}/>
       {!qualityPending&&!qualityError&&<ImportReconciliation totals={quality?.reconciliation} L={L}/>}
       <h3>{L('Vorschau der ersten 30 Zeilen','Predogled prvih 30 vrstic')}</h3><div className="table-scroll"><table><thead><tr>{preview.headers.map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{preview.rows.map((row,i)=><tr key={i}>{preview.headers.map(h=><td key={h}>{row[h]}</td>)}</tr>)}</tbody></table></div>

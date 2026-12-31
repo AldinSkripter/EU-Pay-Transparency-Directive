@@ -1,3 +1,4 @@
+import {detectHeader} from './pay-clean.js';
 import {Readable} from 'node:stream';
 import {readFile} from 'node:fs/promises';
 import {join,posix} from 'node:path';
@@ -27,12 +28,21 @@ async function archive(job,key,dir){
 }
 async function sax(stream,events){const p=new SaxesParser({xmlns:true});p.on('doctype',()=>fail('UNSAFE_XML'));p.on('error',()=>fail('INVALID_XML'));for(const [k,fn] of Object.entries(events))p.on(k,fn);const d=new TextDecoder('utf-8',{fatal:true});for await(const b of stream)p.write(d.decode(b,{stream:true}));p.write(d.decode()).close();}
 const attr=(tag,name)=>Object.values(tag.attributes).find(a=>a.name===name||a.local===name)?.value;
-function table(maxRows=10000,sink=null,discard=false){let headers,size=0;const rows=[];let count=0;return {add(values){
+function table(maxRows=10000,sink=null,discard=false,auto=true){
+ let headers,size=0,headerNumber;
+ const rows=[],prefix=[];let count=0;
+ function add(values,number){
+  if(!headers&&auto&&number<=50&&values.filter(v=>String(v??'').trim()).length<2){
+   if(values.some(v=>String(v??'').trim()))prefix.push(values);
+   return;
+  }
+  if(!headers&&prefix.length&&detectHeader([...prefix,values])===1)fail('INVALID_HEADERS');
+  if(!headers)headerNumber=number;
  if(!values.some(v=>String(v??'').trim()))return;
  if(!headers){headers=values.map(v=>String(v??'').trim());if(headers.length<2||headers.length>200||headers.some(h=>!h||h.length>255||['__proto__','constructor','prototype'].includes(h))||new Set(headers).size!==headers.length)fail('INVALID_HEADERS');return;}
  if(count>=maxRows)fail('INVALID_ROW_COUNT');if(values.length>headers.length)fail('INVALID_COLUMNS');
  const row=Object.fromEntries(headers.map((h,i)=>[h,String(values[i]??'').trim()]));size+=Buffer.byteLength(JSON.stringify(row));if(!sink&&!discard&&size>128*1024*1024)fail('IMPORT_RESULT_TOO_LARGE');count++;if(sink)sink.add(row);else if(!discard)rows.push(row);
- },result(extra){if(!headers||!count)fail('INVALID_ROW_COUNT');return {headers,rows,...(sink?sink.result():{}),...extra};}};}
+ } return {add,result(extra){if(!headers||!count)fail('INVALID_ROW_COUNT');return {headers,rows,...(sink?sink.result():{}),...extra,headerRow:headerNumber||extra.headerRow};}};}
 async function xlsx(a,options){
  const sheets=[],rels=new Map(),strings=[];let size=0;
  await sax(await a.open('xl/workbook.xml'),{opentag:t=>{if(t.local==='sheet'){if(attr(t,'state')==='veryHidden')fail('UNSAFE_WORKBOOK');sheets.push({name:attr(t,'name'),id:attr(t,'id')});}}});
@@ -45,7 +55,7 @@ async function xlsx(a,options){
  }
  let selected;
  for(const sheet of sheets){
-  const output=table(options.kind==='transactions'?Infinity:10000,sheet.name===chosen?options.sink:null,sheet.name!==chosen);let row=[],rowNumber=0,cell=null,inside=false;
+  const output=table(options.kind==='transactions'?Infinity:10000,sheet.name===chosen?options.sink:null,sheet.name!==chosen,(options.headerRow||1)===1);let row=[],rowNumber=0,cell=null,inside=false;
   await sax(await a.open(rels.get(sheet.id)),{opentag:t=>{
    if(['f','hyperlink'].includes(t.local))fail('WORKBOOK_FORMULA_OR_LINK');
    if(t.local==='row'){rowNumber=Number(attr(t,'r'));if(!Number.isInteger(rowNumber)||rowNumber<1||rowNumber>(options.kind==='transactions'?1048576:10001)+(options.headerRow||1))fail('INVALID_ROW_COUNT');row=[];}
@@ -54,7 +64,7 @@ async function xlsx(a,options){
   },text:t=>{if(inside&&cell){cell.text+=t;if(cell.text.length>1024*1024)fail('IMPORT_CELL_TOO_LARGE');}},closetag:t=>{
    if(['v','t'].includes(t.local))inside=false;
    if(t.local==='c'){if(cell.type==='e')fail('INVALID_FILE');const value=cell.type==='s'?strings[Number(cell.text)]:cell.text;if(value===undefined)fail('INVALID_FILE');row[cell.col]=value;cell=null;}
-   if(t.local==='row'&&rowNumber>=(options.headerRow||1)){for(let i=0;i<row.length;i++)row[i]??='';output.add(row);}
+   if(t.local==='row'&&rowNumber>=(options.headerRow||1)){for(let i=0;i<row.length;i++)row[i]??='';output.add(row,rowNumber);}
   }});
   if(sheet.name===chosen)selected=output;
  }
@@ -66,14 +76,14 @@ async function ods(a,options){
  let current,output,selected,row=[],cell=null,texting=false,rowRepeat=1,rowNumber=0;
  await sax(await a.open('content.xml'),{opentag:t=>{
   if(attr(t,'formula')||attr(t,'href'))fail('WORKBOOK_FORMULA_OR_LINK');
-  if(t.local==='table'){current=attr(t,'name');if(!current||!names.includes(current))fail('INVALID_FILE');output=table(options.kind==='transactions'?Infinity:10000,!chosen&&names.length===1||chosen===current?options.sink:null,!!chosen&&chosen!==current);rowNumber=0;}
+  if(t.local==='table'){current=attr(t,'name');if(!current||!names.includes(current))fail('INVALID_FILE');output=table(options.kind==='transactions'?Infinity:10000,!chosen&&names.length===1||chosen===current?options.sink:null,!!chosen&&chosen!==current,(options.headerRow||1)===1);rowNumber=0;}
   if(t.local==='table-row'){row=[];rowRepeat=Number(attr(t,'number-rows-repeated')||1);if(!Number.isInteger(rowRepeat)||rowRepeat<1||rowRepeat>(options.kind==='transactions'?1000000:10001))fail('INVALID_ROW_COUNT');}
   if(['table-cell','covered-table-cell'].includes(t.local)){const repeats=Number(attr(t,'number-columns-repeated')||1);if(!Number.isInteger(repeats)||repeats<1||repeats>200)fail('INVALID_COLUMNS');cell={repeats,value:attr(t,'value')??attr(t,'string-value')??'',text:''};}
   if(t.local==='p')texting=true;
  },text:t=>{if(texting&&cell){cell.text+=t;if(cell.text.length>1024*1024)fail('IMPORT_CELL_TOO_LARGE');}},closetag:t=>{
   if(t.local==='p')texting=false;
   if(['table-cell','covered-table-cell'].includes(t.local)){if(!cell)fail('INVALID_FILE');if(row.length+cell.repeats>200)fail('INVALID_COLUMNS');for(let i=0;i<cell.repeats;i++)row.push(cell.value||cell.text);cell=null;}
-  if(t.local==='table-row'){for(let i=0;i<rowRepeat;i++){rowNumber++;if(rowNumber>=(options.headerRow||1))output.add(row);}}
+  if(t.local==='table-row'){for(let i=0;i<rowRepeat;i++){rowNumber++;if(rowNumber>=(options.headerRow||1))output.add(row,rowNumber);}}
   if(t.local==='table'){if(current===chosen||!chosen&&names.length===1)selected=output;}
  }});
  if(!chosen&&names.length!==1||chosen&&!names.includes(chosen))return {format:'ods',sheets:names,selectionRequired:true,headers:[],rows:[]};

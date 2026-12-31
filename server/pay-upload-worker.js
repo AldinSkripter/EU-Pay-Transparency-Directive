@@ -1,3 +1,4 @@
+import {textHeader} from './pay-clean.js';
 import {parentPort,workerData} from 'node:worker_threads';
 import {Readable} from 'node:stream';
 import {createHash} from 'node:crypto';
@@ -23,7 +24,7 @@ async function* source(track=true){for await(const bytes of uploadChunks({...met
 }}
 async function parseLargeText(factory=()=>uploadChunks({...meta,key,dir:workerData.dir}),trackedSource=source){
  // Infer only a uniform delimiter from a bounded header. Never infer salary meaning or row values.
- let head='';for await(const b of await factory()){const content=b.toString('utf8').replace(/^\uFEFF/,'').trimStart();if(content){head=content.slice(0,65536);break;}}
+ let head='';for await(const b of await factory()){const content=b.toString('utf8').replace(/^\uFEFF/,'').trimStart();if(content){head=/^[{[<]/.test(content)?content.slice(0,65536):b.toString('utf8').slice(0,65536);break;}}
  const lead=head.replace(/^\uFEFF/,'').trimStart();
  if(lead.startsWith('{')||lead.startsWith('['))return streamJson(trackedSource,workerData.options.recordPath,maxRows,sink);
  if(lead.startsWith('<'))return streamXml(trackedSource,workerData.options.recordPath,maxRows);
@@ -33,6 +34,7 @@ async function parseLargeText(factory=()=>uploadChunks({...meta,key,dir:workerDa
  const decode=async function*(){for await(const b of trackedSource())yield decoder?decoder.decode(b,{stream:true}):iconv.decode(b,encoding);if(decoder)yield decoder.decode();};
  // Single-byte code pages are stateless; UTF encodings use a streaming decoder across chunk boundaries.
  let headerRow=o.headerRow||1;if(/^\uFEFF?"?(?:EXTF|DTVF)"?[;,]/.test(head)&&headerRow===1)headerRow=2;
+ if(headerRow===1)headerRow=textHeader(head);
  const lines=head.replace(/^\uFEFF/,'').split(/\r\n|\n|\r/),header=lines[headerRow-1]||'';
  const scores=[',',';','\t','|'].map(delimiter=>({delimiter,count:header.split(delimiter).length-1})).sort((a,b)=>b.count-a.count);
  if(!scores[0].count||scores[0].count===scores[1].count)fail('IMPORT_DELIMITER_REQUIRED');
@@ -40,6 +42,7 @@ async function parseLargeText(factory=()=>uploadChunks({...meta,key,dir:workerDa
  let headers,bytes=0;const rows=[];
  for await(const values of parser){
   if(!headers){headers=values;if(headers.length<2||headers.length>200||new Set(headers).size!==headers.length||headers.some(h=>!h||h.length>255||['__proto__','constructor','prototype'].includes(h)))fail('INVALID_HEADERS');continue;}
+  if(values.every(v=>!v.trim()))continue;
   if(values.length!==headers.length)fail('INVALID_COLUMNS');
   if(rows.length>=maxRows)fail('INVALID_ROW_COUNT');
   const row=Object.fromEntries(headers.map((h,i)=>[h,values[i]]));bytes+=Buffer.byteLength(JSON.stringify(row));if(!sink&&bytes>128*1024*1024)fail('IMPORT_RESULT_TOO_LARGE');

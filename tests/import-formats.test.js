@@ -54,6 +54,7 @@ test('spreadsheet sheet choice and header row work for every workbook format', a
     const choice = await parse(bytes);
     assert.equal(choice.selectionRequired, true);
     assert.deepEqual(choice.sheets, ['Liste', 'Notizen']);
+    expectTable(await parse(bytes, { sheet: 'Liste' }), bookType);
     expectTable(await parse(bytes, { sheet: 'Liste', headerRow: 3 }), bookType);
   }
 });
@@ -117,7 +118,8 @@ test('ZIP container: one file is opened directly, several need a choice, safety 
 test('text with title lines above the header: header row option and DATEV EXTF header', async () => {
   const csv = [headers.join(';'), ...people.map(p => p.join(';'))].join('\n');
   const withTitle = `Lohnliste 2026;;;\nMandant 100 "Muster GmbH";;;\n\n${csv}`;
-  await assert.rejects(parse(withTitle), /INVALID_CSV/);
+  const auto=await parse(withTitle);assert.equal(auto.headerRow,4);expectTable(auto,'delimited');
+  await assert.rejects(parse('X;Y;Z\n'+withTitle), /INVALID_CSV/);
   expectTable(await parse(withTitle, { headerRow: 4 }), 'delimited');
   await assert.rejects(parse(withTitle, { headerRow: 99 }), /INVALID_HEADER_ROW/);
 

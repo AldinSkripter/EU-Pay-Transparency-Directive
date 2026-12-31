@@ -47,12 +47,13 @@ import { bindWorkflowEmployer, validateWorkflow, readiness } from './workflow.js
 import { billingRoutes, plans, verifyStripeEvent, subscriptionPlan } from './billing.js';
 import { regulatory, reportingPlan } from './regulatory.js';
 import { MemoryControlStore } from './control-store.js';
+import { createImportAI } from './ai-import.js';
 import { adminRoutes } from './admin.js';
 import { effectivePayment } from './payment-config.js';
 import {defaultGoogle,googleForRequest} from './google-config.js';
 import {googleRoutes} from './google-auth.js';
 
-export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1", demo = false, secret, hrFetch=fetch, secure = false, origins = [], billing = {}, control = new MemoryControlStore(), stripeFetch = fetch, googleFetch = fetch, mailer = new MemoryMailer(), emailTransportFactory, accountKey = randomBytes(32), requireOwnerMfa = secure, assistant = createAssistant() }) {
+export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1", demo = false, secret, hrFetch=fetch, secure = false, origins = [], billing = {}, control = new MemoryControlStore(), stripeFetch = fetch, googleFetch = fetch, mailer = new MemoryMailer(), emailTransportFactory, accountKey = randomBytes(32), requireOwnerMfa = secure, openAISend, assistant = createAssistant({enabled:false}) }) {
   const app = express();
   if (secure && process.env.EQUITENSA_LOCAL_PROXY==='1') app.set('trust proxy','loopback');
   const payUploads=new PayUploads({key:accountKey,demo});
@@ -198,7 +199,8 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
   });
   const ledger=createLedger({financeStatus:()=>app.locals.financeStatus,store,control,accountKey,mail:emailPlatform,stripeFetch,billing:()=>effectivePayment(control,billing,demo)});
   app.locals.subscriptionWorker=ledger.run;
-  adminRoutes(app,{ledger,control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa:requireOwnerMfa});
+  const importAI=createImportAI(control,openAISend);
+  adminRoutes(app,{importAI,ledger,control,store,billing,demo,secure,stripeFetch,emailPlatform,requireMfa:requireOwnerMfa});
   app.use('/api', async (req, res, next) => {
     const token = sessionToken(req);
     const session = req.mobileSession || (token ? await store.session(hashToken(token)) : null);
@@ -329,7 +331,7 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
     res.json({workflow,readiness:readiness(workflow,analyze(snapshot.rows),snapshot)});
   });
   const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
-  const structure = (parsed,year,country) => digest({format:parsed.format,headers:parsed.headers,sheet:parsed.sheet||null,path:parsed.recordPath||null,year,country});
+  const structure = (parsed,country) => digest({format:parsed.format,headers:parsed.headers,sheet:parsed.sheet||null,path:parsed.recordPath||null,country});
   app.get('/api/import/history',async(req,res)=>res.json({batches:await store.importHistory(req.session.company.id,yearValue(req.query.year))}));
   app.post('/api/import', async (req, res) => {
     const year = yearValue(req.body.year);
@@ -363,7 +365,7 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
     const mapping=Object.fromEntries(['internal_id','gender','job_title','worker_category','job_category_kv','base_annual','bonuses_annual','paid_hours_annual','hours_per_week'].map(field=>[field,req.body.mapping?req.body.mapping[field]||'':parsed.headers.includes(field)?field:'']));
     const profile={mapping,decimalSeparator:req.body.decimalSeparator??'.',encoding:parsed.encoding||null,confirmed:true};
     const fingerprint=digest({rows,profile,version:'annual-v1',year,country:req.session.company.country});
-    const snapshot=await store.saveSnapshot(req.session.company.id,year,rows,parsed.format,{fingerprint,fileHash:parsed.fileHash,structureHash:structure(parsed,year,req.session.company.country),profile,actor:req.session.user.id});
+    const snapshot=await store.saveSnapshot(req.session.company.id,year,rows,parsed.format,{fingerprint,fileHash:parsed.fileHash,structureHash:structure(parsed,req.session.company.country),profile,actor:req.session.user.id});
     if(batch)await store.closeIngestBatch(req.session.company.id,batch.id,'imported');
     if(unusedPayroll.length&&!snapshot.replayed)
       await store.audit(req.session.company.id,'import_unmapped_payroll_confirmed',{year,snapshot_id:snapshot.id,column_count:unusedPayroll.length});
@@ -385,6 +387,25 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
     try {res.json(qualityOf(await loadForAnalysis(req),req.body));}
     catch(error){res.status(422).json({error:error.message});}
   });
+  app.post(['/api/import/map-ai','/api/payroll/map-ai'],assistLimit,async(req,res)=>{
+    const kind=req.path.includes('payroll')?req.body.kind:'annual';
+    if(!['annual','hr','transactions','codes'].includes(kind)||req.body.consent!==true)return res.status(422).json({error:'AI_CONSENT_REQUIRED'});
+    if(!(await payCapacity(store,req.session.company.id)).paid)return res.status(402).json({error:'PAYMENT_REQUIRED'});
+    try{
+      const year=yearValue(req.body.year);req.body.year=year;
+      let labels,rows=[],format;
+      if(kind==='codes'){
+        const {codes}=await payrollSummary(req,year);
+        labels=codes.filter(x=>x.classification==='unknown').map(x=>x.code);
+        format='payroll';
+      }else{
+        const parsed=await loadForAnalysis(req);
+        labels=parsed.headers;rows=parsed.rows;format=parsed.format;
+      }
+      const suggestions=await importAI.suggest(req,kind,labels,rows,format);
+      res.json({suggestions:suggestions.map(s=>({...s,label:labels[s.index]}))});
+    }catch{res.status(422).json({error:'AI_FAILED'});}
+  });
   // Optional AI suggestions. Only runs on an explicit request with consent; see ai-assistant.js for what is sent.
   app.post('/api/import/assist',assistLimit,async(req,res)=>{
     if(!assistant.available)return res.status(503).json({error:'AI_NOT_CONFIGURED'});
@@ -402,13 +423,13 @@ export function createApp({ store, mobile = process.env.EQUITENSA_MOBILE === "1"
       const parsed=await parseInput(req),year=yearValue(req.body.year);
       if(parsed.selectionRequired)return res.json({...parsed,count:0});
       const {headers,rows}=parsed,suggested=suggestMapping(headers);
-      const saved=await store.importProfile(req.session.company.id,structure(parsed,year,req.session.company.country));
+      const saved=await store.importProfile(req.session.company.id,structure(parsed,req.session.company.country));
       const mapping=saved?.document.mapping||suggested.mapping;
       const context={...inspectImport(headers,rows,mapping),reportingCountry:req.session.company.country};
-      res.json({...parsed,rows:rows.slice(0,30),count:rows.length,...suggested,mapping,savedProfile:saved?{version:saved.version,decimalSeparator:saved.document.decimalSeparator}:null,context,contextErrors:validateImportContext(headers,rows,{country:req.session.company.country,year}),quality:qualityOf(parsed,{mapping,decimalSeparator:saved?.document.decimalSeparator||context.decimalSeparator||'.'}),assistant:{available:assistant.available}});
+      res.json({...parsed,rows:rows.slice(0,30),count:rows.length,...suggested,mapping,savedProfile:saved?{version:saved.version,decimalSeparator:saved.document.decimalSeparator}:null,context,contextErrors:validateImportContext(headers,rows,{country:req.session.company.country,year}),quality:qualityOf(parsed,{mapping,decimalSeparator:saved?.document.decimalSeparator||context.decimalSeparator||'.'}),aiMapping:!saved&&await importAI.available(),assistant:{available:assistant.available}});
     }catch(error){res.status(422).json({error:error.message});}
   });
-  payrollRoutes(app,{store,secret,yearValue,parseInput,inputPages:async function*(req,parsed){if(req.body.file?.uploadId){yield* payUploads.pages(req.session.company.id,req.body.file.uploadId,req.body);}else {for(let i=0;i<parsed.rows.length;i+=1000)yield parsed.rows.slice(i,i+1000);}}});
+  const payrollSummary=payrollRoutes(app,{importAI,store,secret,yearValue,parseInput,inputPages:async function*(req,parsed){if(req.body.file?.uploadId){yield* payUploads.pages(req.session.company.id,req.body.file.uploadId,req.body);}else {for(let i=0;i<parsed.rows.length;i+=1000)yield parsed.rows.slice(i,i+1000);}}});
   workerRightsRoutes(app,{store,secret,yearValue});
   payCriteriaRoutes(app,{store,yearValue});
   nationalReportRoutes(app,{store,secret,yearValue,accountKey});

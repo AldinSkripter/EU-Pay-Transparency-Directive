@@ -71,12 +71,14 @@ Nach der Vorschau prüft Equitensa die Daten, **bevor** etwas importiert wird, u
 
 Fehler blockieren den Import, Hinweise müssen ausdrücklich bestätigt werden. Im Audit-Protokoll stehen nur Anzahlen der Korrekturen, nie Werte.
 
-**KI-Vorschläge (optional), `server/ai-assistant.js`:** erkennt Spalten nach Bedeutung (beliebige Bezeichnungen in DE/EN/SL) und Kategorien, die dasselbe in anderen Worten meinen. Aktiv nur mit `ANTHROPIC_API_KEY`, nur auf Klick und nur nach ausdrücklicher Zustimmung je Anfrage.
+**KI-Vorschläge für Pay (optional)**
 
-- Gesendet werden: Spaltenüberschriften, gerundete Spaltenstatistiken (Größenordnung, nicht Einzelwerte), Werte von Spalten mit höchstens 12 verschiedenen Einträgen, Bezeichnungen der Tätigkeiten und Kategorien mit Häufigkeit.
-- Nie gesendet werden: Personalnummern, einzelne Gehälter, Werte von Spalten, deren Überschrift persönlich wirkt (Name, IBAN, Geburtsdatum, Adresse …).
-- Die KI entscheidet nichts: jede Antwort wird gegen die Datei geprüft (nur vorhandene Spalten und Bezeichnungen, keine persönlichen Spalten, keine Gruppen, die sich in Stufe oder Seniorität unterscheiden), und Nutzer:innen übernehmen jeden Vorschlag einzeln. Ob Tätigkeiten gleich oder gleichwertig sind, bleibt eine menschliche Entscheidung nach Art. 4.
-- Modell `claude-opus-5-5` (änderbar mit `AI_ASSISTANT_MODEL`), Limit 15 Anfragen pro Stunde und Firma. Fehler (ausgelastet, nicht erreichbar, abgelehnt) lassen die automatischen Prüfungen unberührt.
-- Datenschutz: Anthropic wird dadurch Auftragsverarbeiter. Vor Aktivierung in Datenschutzhinweis und AV-Vertrag aufnehmen; mit `AI_ASSISTANT=off` bleibt die Funktion abgeschaltet.
+Unter „KI-Einstellungen & Audit“ testet der Owner mit seinem Passwort einen Projektschlüssel und ein Modell. Die sechs Beispiele sind synthetische Equitensa-Vorlagen. Ein erfolgreicher Test bestätigt den Zugriff und die Antwortstruktur. Speichern testet nochmals ein Feld. Jede Anfrage kann Kosten verursachen. Aktivierung erst nach Prüfung der Datenschutzinformationen und Vertragsgrundlagen. Abschalten und Löschen des Schlüssels funktionieren ohne Verbindung zu OpenAI.
 
-Tests: `tests/data-quality.test.js`, `tests/import-assistant.test.js`.
+Nach Einwilligung sendet der Server pro Anfrage nur freigegebene Wörter aus Überschriften oder Lohnarten, Feldpositionen und grobe Typen. Keine Originalzeilen, Dateinamen oder Beträge. Die API erhält store=false. Das ersetzt keine Prüfung von Verarbeitungsort, Aufbewahrung oder Auftragsverarbeitung. Der frühere Assistent ist standardmäßig deaktiviert.
+
+15 Abfragen pro Firma und Stunde. Nicht erkannte oder rein numerische Lohnarten bleiben zur manuellen Prüfung. Eine grüne Markierung ab 90 % ist eine Modellschätzung. Entgeltarten immer mit Begründung freigeben. Bestätigte Vorlagen gelten je Firma, Zuordnungen für Lohnarten je Quellen- und Schlüsselsatz. Jede neue Abrechnung muss geprüft werden. Der Stundensatz im Abgleich ist Gesamtentgelt geteilt durch Gesamtstunden.
+
+Das Audit enthält Importtyp, Firma, Benutzer, Zeitpunkt, Modell, Zuordnungsstatus und geschätzte Kosten nach Standardpreisen. „mapped“ bezeichnet die Vorschlagsqualität, nicht die endgültige Freigabe. Kurs in EUR je USD optional. Ohne Nutzungsdaten bleiben Kosten unbekannt. Die Einträge enthalten personenbezogene Kontodaten. Zugriff und Aufbewahrung vor produktiver Aktivierung prüfen.
+
+Tests in tests/ai-import.test.js und tests/import-formats.test.js.

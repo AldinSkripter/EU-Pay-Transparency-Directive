@@ -1,3 +1,4 @@
+import {detectHeader,textHeader} from './pay-clean.js';
 import {payImportLimits} from '../shared/pay-import-limits.js';
 import { parentPort, workerData } from 'node:worker_threads';
 import * as XLSX from 'xlsx';
@@ -92,10 +93,11 @@ function fromWorkbook(workbook, format, options) {
   const sheets=workbook.SheetNames;
   const sheet=options.sheet || (sheets.length===1?sheets[0]:null);
   if(!sheet || !sheets.includes(sheet))return {format,sheets,selectionRequired:true,headers:[],rows:[]};
-  const headerRow=options.headerRow ?? 1;
+  let headerRow=options.headerRow ?? 1;
   if(!Number.isInteger(headerRow)||headerRow<1||headerRow>50)fail('INVALID_HEADER_ROW');
   const ws=workbook.Sheets[sheet];
   const range=XLSX.utils.decode_range(ws['!fullref'] || ws['!ref'] || 'A1');
+  if(headerRow===1&&range.e.c<200)headerRow=detectHeader(XLSX.utils.sheet_to_json(ws,{header:1,range:{s:{r:0,c:0},e:{r:Math.min(49,range.e.r),c:range.e.c}},defval:'',blankrows:true}));
   if(range.e.r-headerRow+1>10000 || range.e.c>199)fail('INVALID_ROW_COUNT');
   for (const [address, cell] of Object.entries(ws)) {
     if (address.startsWith('!') || cell.t !== 'n' || !Number.isSafeInteger(cell.v) || cell.v < 0 ||
@@ -137,7 +139,7 @@ function parseText(text,options) {
   if(!Number.isInteger(headerRow)||headerRow<1||headerRow>50)fail('INVALID_HEADER_ROW');
   // DATEV exports start with a metadata line ("EXTF";700;...) before the column names.
   const datev=/^"?(?:EXTF|DTVF)"?[;,]/.test(plain);
-  if(datev && headerRow===1)headerRow=2;
+  if(headerRow===1)headerRow=datev?2:textHeader(plain);
   const body=headerRow>1?plain.slice(lineStart(plain,headerRow)):plain;
   try {return {...parseDelimited(body),format:datev?'datev':'delimited',headerRow};}
   catch(error) {

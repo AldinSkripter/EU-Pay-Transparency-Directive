@@ -1,3 +1,4 @@
+import {footerCheck} from './pay-clean.js';
 import {createHash} from 'node:crypto';
 import {emptyLedger,addPayrollRecords,calculatePayroll,ledgerHash} from './payroll-ledger.js';
 import {normalizeEmployee} from './pay.js';
@@ -60,9 +61,14 @@ export class PayrollRecords{
   const addError=e=>{errorCount++;if(errors.length<50)errors.push(e);};
   // Validate all edit coordinates before touching the transaction; apply per page below.
   const edits=validatePayrollEdits(parsed,settings);
+  const m=settings.mapping||{},footer=footerCheck([m.transaction_id,m.internal_id],[m.amount,m.paid_hours],settings.decimalSeparator);
+  let verifiedFooter=false;
   for await(const page of pages){
    const localEdits=edits.filter(e=>e.record>offset&&e.record<=offset+page.length).map(e=>({...e,record:e.record-offset}));
-   const input=editPayrollInput({...parsed,rows:page},{...settings,edits:localEdits});
+   let input=editPayrollInput({...parsed,rows:page},{...settings,edits:localEdits});
+   if(settings.kind==='transactions'&&input.rows.some((r,i)=>footer(r,offset+i+1===(parsed.rowCount??parsed.rows.length)))){
+     input={...input,rows:input.rows.slice(0,-1)};verifiedFooter=true;
+   }
    const unused = unmappedPayrollColumns(input.headers, input.rows, settings.mapping || {});
    if (unused.length && settings.unmappedPayrollConfirmed !== true) {
     throw coded('IMPORT_UNMAPPED_PAYROLL_CONFIRMATION_REQUIRED', {columns: unused.slice(0,12)});
@@ -80,8 +86,8 @@ export class PayrollRecords{
   }
   if(offset!==(parsed.rowCount??parsed.rows.length))fail('IMPORT_UPLOAD_CORRUPTED');
   if(errorCount)throw coded('IMPORT_VALIDATION_FAILED',{errors,errorCount});
-  if(added||a.state.document?.storage!=='rows-v1'){document.revisionHash=hash.digest('hex');await a.save(document,settings.actor,'payroll_staged',{file_hash:parsed.fileHash,...(edits.length?{edit_count:edits.length,edits_hash:ledgerHash(edits)}:{}),...(unusedPayroll.size?{unmapped_payroll_column_count:unusedPayroll.size}:{})});}
-  return {state:a.state,added,duplicates,calculation:await this.calculate(a,settings)};
+  if(added||a.state.document?.storage!=='rows-v1'){document.revisionHash=hash.digest('hex');await a.save(document,settings.actor,'payroll_staged',{file_hash:parsed.fileHash,verifiedFooter,...(edits.length?{edit_count:edits.length,edits_hash:ledgerHash(edits)}:{}),...(unusedPayroll.size?{unmapped_payroll_column_count:unusedPayroll.size}:{})});}
+  return {state:a.state,verifiedFooter,added,duplicates,calculation:await this.calculate(a,settings)};
  });}
  async approve(company,year,version,definitions,actor,settings){return this.session(company,year,true,async a=>{
   if(a.state.version!==version)fail('PAYROLL_VERSION_CONFLICT');const document=await this.migrate(a);

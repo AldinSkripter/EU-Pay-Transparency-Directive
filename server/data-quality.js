@@ -1,3 +1,4 @@
+import {groupedAmount,footerCheck} from './pay-clean.js';
 // Data quality assistant for imports. Everything here is deterministic and runs without any external service.
 // It does two things: it finds what is wrong or suspicious in the mapped data (assessQuality) and it applies the
 // corrections the user chose (validateFixes + prepareRecords). Nothing is changed silently: every correction is an
@@ -92,6 +93,12 @@ export function prepareRecords(parsedRows, { headers, mapping, fixes = {}, decim
     const gender = col('gender');
     if (fixes.genderMap && gender && !genderCode(record[gender]) && fixes.genderMap.has(text(record[gender]))) { record[gender] = fixes.genderMap.get(text(record[gender])); applied.genders++; }
     if (fixes.emptyBonusAsZero && col('bonuses_annual') && !text(record[col('bonuses_annual')])) { set('bonuses_annual', '0'); applied.bonusZero++; }
+    for(const field of NUMERIC){
+      const column=col(field);
+      if(!column)continue;
+      const normalized=groupedAmount(record[column],decimalSeparator);
+      if(normalized!==record[column]){set(field,normalized);applied.numbers++;}
+    }
     if (fixes.normalizeNumbers) for (const field of NUMERIC) {
       const column = col(field), value = record[column];
       if (!column || typeof value !== 'string' || !text(value) || strict(decimalSeparator).test(value)) continue;
@@ -104,6 +111,10 @@ export function prepareRecords(parsedRows, { headers, mapping, fixes = {}, decim
     }
     records.push(record); rows.push(row);
   });
+  const footer=footerCheck([col('internal_id')],['base_annual','bonuses_annual','paid_hours_annual'].map(col),decimalSeparator);
+  if(records.length&&records.some((r,i)=>footer(r,i===records.length-1))){
+    rows.pop();records.pop();applied.excluded++;applied.verifiedFooter=1;
+  }
   return { records, rows, applied };
 }
 
@@ -168,7 +179,7 @@ export function unmappedPayrollColumns(headers, records, mapping) {
     PAYROLL_COLUMN.test(foldKey(header)) && records.some(record => text(record[header]) !== ''),
   );
 }
-const TOTAL_ROW = /^(summe|gesamt|insgesamt|total|skupaj|gesamtsumme|durchschnitt|povprecje)\b/i;
+const TOTAL_ROW = /^(summe|ukupno|gesamt|insgesamt|total|skupaj|gesamtsumme|durchschnitt|povprecje)\b/i;
 
 // Looks at the unmapped columns' contents when the header gave no clue. Only proposes a column when exactly one fits.
 export function suggestColumnsByContent(headers, rows, mapping) {

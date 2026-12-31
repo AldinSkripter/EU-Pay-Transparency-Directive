@@ -26,7 +26,7 @@ try{
     const token=randomBytes(32).toString('hex');
     await control.mutate(s=>{if(s.owners.length)throw new Error('Owner already exists. Use admin:create for server-side recovery.');s.setup={tokenHash:hashToken(token),expiresAt:Date.now()+1800_000};controlAudit(s,'server-cli','owner_setup_link_created');});
     console.log('One-time owner setup link (expires in 30 minutes; do not share):');
-    console.log(`${production?'https://equitensa.de':'http://127.0.0.1:3000'}/admin#setup=${token}`);
+    console.log(`${production?'https://equitensa.de':'http://127.0.0.1:'+String(Number(process.env.PORT)||3000)}/admin#setup=${token}`);
   }else if(process.argv.includes('--reset')){
     // Server-side recovery: needs shell access to the host, so it is the owner's break-glass path.
     await prompts(async ask=>{
